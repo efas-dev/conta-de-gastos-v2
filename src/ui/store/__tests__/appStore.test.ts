@@ -532,6 +532,21 @@ describe('aplicarSplit', () => {
     expect(lancamentos).toHaveLength(2)
     expect(lancamentos[0].valor).toBe(-100)
   })
+
+  it('só a primeira parte conserva o id da linha original', () => {
+    useAppStore.setState({
+      lancamentos: [
+        lancamento({ id: 50, valor: -100, transcricao: 'Uber NuPay' }),
+        lancamento({ id: 80, transcricao: 'BRUNO', valor: -230 }),
+      ],
+    })
+    useAppStore.getState().aplicarSplit(0, [{ iniciais: 'ES' }, { iniciais: 'JF' }])
+    const lancamentos = useAppStore.getState().lancamentos
+    expect(lancamentos[0].id).toBe(50)
+    expect(lancamentos[1].id).not.toBe(50)
+    expect(lancamentos[1].id).not.toBe(80)
+    expect(new Set(lancamentos.map((l) => l.id)).size).toBe(lancamentos.length)
+  })
 })
 
 // ---------------------------------------------------------------------------

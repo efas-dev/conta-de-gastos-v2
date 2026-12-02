@@ -14,6 +14,7 @@ import { detectarVR } from './vr'
 import { detectarRendimentos } from './rendimentos'
 import { detectarClassificacaoPorSimilaridade } from './similaridadeClassificacao'
 import { classificarFontePorPrefixo } from './mes'
+import { registrarLinhasDoAviso } from './referenciasRemocao'
 
 /**
  * Escopo de execução declarado por um detector (ver ADR `fundacao-operacoes`, Decisão 3):
@@ -316,9 +317,9 @@ export function orquestrarDeteccao(
   }
 
   // Índices posicionais de valor-pendente, pagamento-recebido e conciliação são
-  // resolvidos para `Lancamento.id` AQUI, com o array ainda intacto. `aplicar`
-  // casa por id; um índice gravado na detecção aponta para a linha errada assim
-  // que uma linha acima é removida.
+  // resolvidos para `Lancamento.id` AQUI, com o array ainda intacto, e a linha
+  // em si fica registrada no aviso. `aplicar` remove esse objeto — não a
+  // posição, e não toda linha que por acaso repete o id.
   return ancorarRemocoesPosicionais(deduplicarPorPrecedenciaDeAlvo(avisos), lancamentos)
 }
 
@@ -359,10 +360,12 @@ function ancorarRemocoesPosicionais(avisos: Aviso[], lancamentos: Lancamento[]):
     if (!ORIGENS_ALVO_POSICIONAL.has(aviso.origem) || aviso.alvo.length === 0) return aviso
 
     const idsAlvo: number[] = []
+    const linhasAlvo: Lancamento[] = []
     for (const indice of aviso.alvo) {
       const id = idNoIndice(lancamentos, indice)
       if (id === undefined) return aviso
       idsAlvo.push(id)
+      linhasAlvo.push(lancamentos[Number(indice)])
     }
 
     const idsPermanece: number[] = []
@@ -372,12 +375,16 @@ function ancorarRemocoesPosicionais(avisos: Aviso[], lancamentos: Lancamento[]):
       idsPermanece.push(id)
     }
 
-    return {
+    const ancorado: Aviso = {
       ...aviso,
       alvo: idsAlvo.map(String),
       permanece: idsPermanece.map(String),
       mutacaoProposta: { verbo: 'remover', alvo: idsAlvo },
     }
+    // O índice já foi trocado pelo id. A linha em si também fica presa ao aviso:
+    // se outro lançamento repetir esse id, a remoção não pode levá-lo junto.
+    registrarLinhasDoAviso(ancorado, linhasAlvo)
+    return ancorado
   })
 }
 

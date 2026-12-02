@@ -6,7 +6,7 @@
 // ADR: see Docs/specs/rendimentos.adr.md
 
 import { create } from 'zustand'
-import { enablePatches, produceWithPatches, applyPatches, current, type Patch } from 'immer'
+import { enablePatches, produceWithPatches, applyPatches, type Patch } from 'immer'
 import type { Lancamento, DicEntry, NaturezaRica } from '../../types'
 import { ratearSplit, type AlvoSplit } from '../../dominio/split'
 import { corrigirNatureza } from '../../dominio/natureza'
@@ -719,14 +719,19 @@ export const useAppStore = create<AppStore>()((set, get) => {
     },
 
     aplicarSplit: (indice, alvos) => {
+      const atual = get().lancamentos[indice]
+      if (!atual) return
+      const partes = ratearSplit(atual, alvos)
+      const [primeira, ...resto] = partes
+      if (!primeira) return
+      // A primeira parte conserva o id, para um aviso gerado antes do rateio
+      // ainda achar esta linha. As demais nascem com id novo: copiar o id (o
+      // que `ratearSplit` faz, via spread) fazia `aplicar` apagar toda parte
+      // e qualquer outra linha que tivesse o mesmo número.
+      const comIds = [{ ...primeira, id: atual.id }, ...atribuirIds(resto)]
       mutarComHistorico((draft) => {
-        const l = draft.lancamentos[indice]
-        if (!l) return
-        // `current(l)` materializa o lançamento fora do draft antes de passar para
-        // `ratearSplit`, que espera um objeto plain — não um Proxy do Immer.
-        const snapshot = current(l)
-        const resultado = ratearSplit(snapshot, alvos)
-        draft.lancamentos.splice(indice, 1, ...resultado)
+        if (!draft.lancamentos[indice]) return
+        draft.lancamentos.splice(indice, 1, ...comIds)
       })
     },
 

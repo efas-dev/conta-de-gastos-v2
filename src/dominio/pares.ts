@@ -3,6 +3,7 @@
 import type { Aviso, Lancamento } from '../types'
 import { detectarTransferenciaInterna } from './transferencia'
 import { FONTE_MANUAL } from './mes'
+import { registrarLinhasDoAviso } from './referenciasRemocao'
 
 /** Um par casado pelo motor: uma perna positiva e uma perna negativa de valor idêntico. */
 export interface ParEncontrado {
@@ -305,7 +306,7 @@ export function detectarReembolsoAvisos(
   for (const par of pares) {
     if (ehTransferencia(par.positivo) || ehTransferencia(par.negativo)) continue
 
-    avisos.push({
+    const aviso: Aviso = {
       id: `reembolso-${par.positivo.id}-${par.negativo.id}`,
       tipo: 'proposta',
       origem: 'reembolso',
@@ -316,7 +317,10 @@ export function detectarReembolsoAvisos(
       permanece: [],
       estado: 'pendente',
       mutacaoProposta: { verbo: 'remover', alvo: [par.positivo.id, par.negativo.id] },
-    })
+    }
+    // Os objetos do par, não só os ids: um id repetido não pode levar outra linha.
+    registrarLinhasDoAviso(aviso, [par.positivo, par.negativo])
+    avisos.push(aviso)
   }
 
   for (const grupo of ambiguos) {

@@ -4,6 +4,7 @@
 
 import type { Aviso, Lancamento } from '../types'
 import { encontrarPares, descreverPerna } from './pares'
+import { registrarLinhasDoAviso } from './referenciasRemocao'
 
 /**
  * Padrões genéricos de palavras-chave que indicam transferência interna.
@@ -134,7 +135,7 @@ export function detectarTransferenciaInternaAvisos(
     )
     if (!pernaTransferencia) continue
 
-    avisos.push({
+    const avisoPar: Aviso = {
       id: `transferencia-interna-par-${par.positivo.id}-${par.negativo.id}`,
       tipo: 'proposta',
       origem: 'transferencia-interna',
@@ -144,7 +145,9 @@ export function detectarTransferenciaInternaAvisos(
       resumo: `Par de transferência interna: ${descreverPerna(par.positivo)} ↔ ${descreverPerna(par.negativo)}`,
       estado: 'pendente',
       mutacaoProposta: { verbo: 'remover', alvo: [par.positivo.id, par.negativo.id] },
-    })
+    }
+    registrarLinhasDoAviso(avisoPar, [par.positivo, par.negativo])
+    avisos.push(avisoPar)
   }
 
   for (const grupo of ambiguos) {
@@ -173,7 +176,7 @@ export function detectarTransferenciaInternaAvisos(
     if (!detectarTransferenciaInterna(lancamento, nomeUsuario)) continue
     if (idsCobertosPeloMotor.has(lancamento.id)) continue
 
-    avisos.push({
+    const avisoIsolado: Aviso = {
       id: `transferencia-interna-${lancamento.id}`,
       tipo: 'proposta',
       origem: 'transferencia-interna',
@@ -183,7 +186,9 @@ export function detectarTransferenciaInternaAvisos(
       resumo: `Transferência interna sem par: ${descreverPerna(lancamento)}`,
       estado: 'pendente',
       mutacaoProposta: { verbo: 'remover', alvo: [lancamento.id] },
-    })
+    }
+    registrarLinhasDoAviso(avisoIsolado, [lancamento])
+    avisos.push(avisoIsolado)
   }
 
   return avisos
