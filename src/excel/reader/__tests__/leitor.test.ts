@@ -5,7 +5,9 @@ import { zipSync, strToU8 } from 'fflate'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { lerDicionario, lerNaturezas, ehDicionario, lerIniciais, lerSaldoAnterior } from '../leitor'
-import type { DicEntry, NaturezaRica } from '../../../types'
+import { gerarXlsx } from '../../writer/gerador'
+import { calcularSaldoCalculado } from '../../../dominio/rendimentos'
+import type { DicEntry, Lancamento, NaturezaRica } from '../../../types'
 
 // ---------------------------------------------------------------------------
 // Helper: cria um .xlsx sintético mínimo com aba "Dicionario"
@@ -775,6 +777,139 @@ describe('lerSaldoAnterior — B5 com valor não-numérico', () => {
 describe('lerSaldoAnterior — bytes vazios', () => {
   it('T1-LSA-06: retorna null para Uint8Array vazio', () => {
     expect(lerSaldoAnterior(new Uint8Array(0))).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Saldo final é fórmula. O <v> em cache do Modelo fica 0 depois que o mês é
+// preenchido; o Excel mostra B4+SUM(coluna de valores). A leitura tem que
+// devolver esse resultado, senão o rendimento do mês seguinte parte de zero.
+// ---------------------------------------------------------------------------
+
+function criarXlsxExtrato(sheetData: string): Uint8Array {
+  const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>
+    ${sheetData}
+  </sheetData>
+</worksheet>`
+
+  const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+          xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="Extrato" sheetId="1" r:id="rId1"/>
+  </sheets>
+</workbook>`
+
+  const workbookRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1"
+    Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
+    Target="worksheets/sheet1.xml"/>
+</Relationships>`
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+</Types>`
+
+  const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1"
+    Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
+    Target="xl/workbook.xml"/>
+</Relationships>`
+
+  return zipSync({
+    '[Content_Types].xml': strToU8(contentTypesXml),
+    '_rels/.rels': strToU8(rootRelsXml),
+    'xl/workbook.xml': strToU8(workbookXml),
+    'xl/_rels/workbook.xml.rels': strToU8(workbookRelsXml),
+    'xl/worksheets/sheet1.xml': strToU8(sheetXml),
+  })
+}
+
+describe('lerSaldoAnterior — B5 é a fórmula do saldo final, com cache desatualizado', () => {
+  it('ignora o <v>0</v> em cache e devolve B4 + soma da coluna de valores', () => {
+    const bytes = criarXlsxExtrato(`
+      <row r="4"><c r="B4"><v>1000.1</v></c></row>
+      <row r="5"><c r="B5"><f>B4+SUM(G9:G1004)</f><v>0</v></c></row>
+      <row r="9"><c r="G9"><v>500.25</v></c></row>
+      <row r="10"><c r="G10"><v>-120.1</v></c></row>
+    `)
+    // 1000.10 + 500.25 - 120.10 = 1380.25
+    expect(lerSaldoAnterior(bytes)).toBe(1380.25)
+  })
+
+  it('aceita a fórmula na ordem invertida e com referências absolutas', () => {
+    const bytes = criarXlsxExtrato(`
+      <row r="4"><c r="B4"><v>80</v></c></row>
+      <row r="5"><c r="B5"><f>SUM($H$9:$H$12)+$B$4</f><v>9999</v></c></row>
+      <row r="9"><c r="H9"><v>-30</v></c></row>
+      <row r="11"><c r="H11"><v>5.5</v></c></row>
+    `)
+    expect(lerSaldoAnterior(bytes)).toBe(55.5)
+  })
+
+  it('fórmula que não é saldo final continua caindo no valor em cache', () => {
+    const bytes = criarXlsxExtrato(`
+      <row r="5"><c r="B5"><f>B4*2</f><v>42</v></c></row>
+    `)
+    expect(lerSaldoAnterior(bytes)).toBe(42)
+  })
+
+  it('célula B5 literal, sem fórmula, segue sendo o número gravado — inclusive zero', () => {
+    expect(lerSaldoAnterior(criarXlsxExtrato(`<row r="5"><c r="B5"><v>0</v></c></row>`))).toBe(0)
+  })
+
+  it('planilha gerada pelo app devolve o saldo final visível, e o rendimento do mês seguinte continua dele', () => {
+    const modelo = fs.readFileSync(
+      path.resolve(__dirname, '../../writer/__tests__/fixtures/Modelo.xlsx'),
+    )
+    const doMesAnterior: Lancamento[] = [
+      {
+        id: 1,
+        fonte: 'extrato_itau',
+        data: '2026-06-05',
+        transcricao: 'Salário',
+        valor: 500.25,
+        iniciais: 'ES',
+        natureza: 'RR',
+        descricao: 'Salário',
+      },
+      {
+        id: 2,
+        fonte: 'extrato_itau',
+        data: '2026-06-20',
+        transcricao: 'Aluguel',
+        valor: -120.1,
+        iniciais: 'ES',
+        natureza: 'MOR',
+        descricao: 'Aluguel',
+      },
+    ]
+    const saldoInicial = 1000.1
+    const bytes = gerarXlsx(new Uint8Array(modelo), 'ES', doMesAnterior, [], '2026-06', saldoInicial)
+
+    // 1000.10 + 500.25 - 120.10 = 1380.25. O cache de B5 no arquivo gerado continua 0.
+    const saldoFinal = lerSaldoAnterior(bytes)
+    expect(saldoFinal).toBe(1380.25)
+
+    const doMesSeguinte: Lancamento[] = [
+      {
+        id: 3,
+        fonte: 'extrato_itau',
+        data: '2026-07-03',
+        transcricao: 'Mercado',
+        valor: -80.25,
+        iniciais: 'ES',
+        natureza: 'ALM',
+        descricao: 'Mercado',
+      },
+    ]
+    expect(calcularSaldoCalculado(saldoFinal as number, doMesSeguinte)).toBe(1300)
   })
 })
 
