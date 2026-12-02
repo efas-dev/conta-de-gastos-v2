@@ -121,3 +121,163 @@ describe('aceitar avisos de remoção em qualquer ordem, depois de remoções an
     )
   })
 })
+
+/**
+ * Reembolso já nasce com `Lancamento.id` no alvo. O buraco da suíte anterior era
+ * outro: ela nunca aceitava vários reembolsos em sequência, e nunca colocava
+ * uma linha inocente (o aluguel do BRUNO) com o mesmo id de uma perna que o
+ * cartão nomeia com outra transcrição. `aplicar` removia toda linha com aquele
+ * id — o cartão dizia Uber e a linha do BRUNO, mais abaixo, saía junto.
+ */
+function gradeReembolso(): Lancamento[] {
+  return [
+    linha({ id: 1, data: '2026-10-01', valor: 300, transcricao: 'Crédito 300' }),
+    linha({ id: 2, data: '2026-10-01', valor: -300, transcricao: 'Pix Leonardo Sugai' }),
+    linha({ id: 3, data: '2026-10-02', valor: 4.5, transcricao: 'Estorno IOF Github' }),
+    linha({ id: 4, data: '2026-10-02', valor: -4.5, transcricao: 'IOF Github' }),
+    linha({
+      id: 11,
+      data: '2026-10-15',
+      valor: 223.98,
+      transcricao: 'Resgate 223,98',
+    }),
+    linha({ id: 12, data: '2026-10-15', valor: -80, transcricao: 'Cesar de Assis' }),
+    linha({ id: 5, data: '2026-10-14', valor: 27.9, transcricao: 'Uber NuPay crédito' }),
+    linha({ id: 6, data: '2026-10-15', valor: -27.9, transcricao: 'Uber NuPay' }),
+    linha({ id: 7, data: '2026-10-09', valor: 20, transcricao: 'Matheus 20' }),
+    linha({ id: 8, data: '2026-10-09', valor: -20, transcricao: 'Paróquia 20' }),
+  ]
+}
+
+function avisosReembolso(lancamentos: Lancamento[]) {
+  return orquestrarDeteccao(lancamentos, detectores, undefined, '2026-10').filter(
+    (a) => a.origem === 'reembolso' && a.tipo === 'proposta',
+  )
+}
+
+function transcricoes(): string[] {
+  return useAppStore.getState().lancamentos.map((l) => l.transcricao)
+}
+
+describe('aceitar vários reembolsos em sequência, com o alvo seguinte abaixo de uma linha já removida', () => {
+  it('na ordem da lista, cada aviso tira o próprio par e preserva quem fica no meio', () => {
+    const lancamentos = gradeReembolso()
+    const avisos = avisosReembolso(lancamentos)
+    expect(avisos.map((a) => a.mensagem)).toEqual([
+      expect.stringContaining('Crédito 300'),
+      expect.stringContaining('IOF Github'),
+      expect.stringContaining('Matheus 20'),
+      expect.stringContaining('Uber NuPay'),
+    ])
+    // O Uber está abaixo dos dois primeiros pares. Aceitar de cima para baixo
+    // é o caso em que um índice gravado na detecção passaria a apontar para
+    // Resgate / Cesar / o par de baixo.
+    expect(avisos[3]?.mensagem).not.toContain('Resgate')
+    expect(avisos[3]?.mensagem).not.toContain('Cesar de Assis')
+
+    useAppStore.setState({
+      lancamentos,
+      avisosAcionaveis: { ...estadoInicialAvisos, avisos },
+    })
+
+    for (const aviso of avisos) useAppStore.getState().aplicar(aviso.id)
+
+    expect(transcricoes()).toEqual(['Resgate 223,98', 'Cesar de Assis'])
+  })
+
+  it('na ordem inversa também só saem as pernas nomeadas em cada cartão', () => {
+    const lancamentos = gradeReembolso()
+    const avisos = avisosReembolso(lancamentos)
+    useAppStore.setState({
+      lancamentos,
+      avisosAcionaveis: { ...estadoInicialAvisos, avisos },
+    })
+
+    for (const aviso of [...avisos].reverse()) useAppStore.getState().aplicar(aviso.id)
+
+    expect(transcricoes()).toEqual(['Resgate 223,98', 'Cesar de Assis'])
+  })
+
+  it('o cartão do Uber não apaga o BRUNO que só herdou o id da perna, mesmo depois que os pares de cima já saíram', () => {
+    const lancamentos = gradeReembolso()
+    const avisos = avisosReembolso(lancamentos)
+    const uber = lancamentos.find((l) => l.transcricao === 'Uber NuPay')
+    const avisoUber = avisos.find((a) => a.mensagem.includes('Uber NuPay'))
+    expect(uber).toBeDefined()
+    expect(avisoUber?.mensagem).not.toContain('BRUNO')
+    expect(avisoUber?.mutacaoProposta).toMatchObject({ verbo: 'remover' })
+
+    // Linha inocente no meio da grade, abaixo dos pares que serão aceitos
+    // primeiro e acima do Uber. O id é o da perna que o cartão nomeia como
+    // Uber — o mesmo efeito de um rateio, que copia o id da linha original.
+    const bruno = linha({
+      id: uber!.id,
+      data: '2026-10-15',
+      valor: -230,
+      transcricao: 'BRUNO',
+      descricao: 'Aluguel garagem',
+    })
+    const comBruno = [...lancamentos.slice(0, 4), bruno, ...lancamentos.slice(4)]
+
+    useAppStore.setState({
+      lancamentos: comBruno,
+      avisosAcionaveis: { ...estadoInicialAvisos, avisos },
+    })
+
+    for (const aviso of avisos) {
+      if (aviso === avisoUber) {
+        expect(transcricoes()).toContain('BRUNO')
+      }
+      useAppStore.getState().aplicar(aviso.id)
+    }
+
+    const restantes = transcricoes()
+    expect(restantes).toContain('BRUNO')
+    expect(restantes).toContain('Resgate 223,98')
+    expect(restantes).toContain('Cesar de Assis')
+    expect(restantes).not.toContain('Uber NuPay')
+    expect(restantes).not.toContain('Pix Leonardo Sugai')
+    expect(restantes.filter((t) => t === 'BRUNO')).toHaveLength(1)
+
+    useAppStore.getState().desfazer(avisoUber!.id)
+    expect(transcricoes().filter((t) => t === 'BRUNO')).toHaveLength(1)
+    expect(transcricoes()).toContain('Uber NuPay')
+  })
+
+  it('se a perna foi substituída por uma cópia (edição), o aviso ainda tira essa cópia e não o BRUNO que está na frente com o mesmo id', () => {
+    const lancamentos = gradeReembolso()
+    const avisos = avisosReembolso(lancamentos)
+    const avisoUber = avisos.find((a) => a.mensagem.includes('Uber NuPay'))
+    const indiceUber = lancamentos.findIndex((l) => l.transcricao === 'Uber NuPay')
+    const uber = lancamentos[indiceUber]
+    // Immer troca o objeto ao editar a célula. A cópia conserva id, texto e valor.
+    const copia = { ...uber, descricao: 'editada' }
+    const bruno = linha({
+      id: uber.id,
+      data: '2026-10-15',
+      valor: -230,
+      transcricao: 'BRUNO',
+      descricao: 'Aluguel garagem',
+    })
+    const comCopia = [
+      ...lancamentos.slice(0, 4),
+      bruno,
+      ...lancamentos.slice(4, indiceUber),
+      copia,
+      ...lancamentos.slice(indiceUber + 1),
+    ]
+
+    useAppStore.setState({
+      lancamentos: comCopia,
+      avisosAcionaveis: { ...estadoInicialAvisos, avisos },
+    })
+
+    for (const aviso of avisos) useAppStore.getState().aplicar(aviso.id)
+
+    const restantes = transcricoes()
+    expect(restantes).toContain('BRUNO')
+    expect(restantes).not.toContain('Uber NuPay')
+    expect(restantes).toContain('Resgate 223,98')
+    expect(restantes).toContain('Cesar de Assis')
+  })
+})

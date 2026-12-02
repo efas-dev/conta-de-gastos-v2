@@ -2,6 +2,7 @@
 // ADR: see Docs/specs/fundacao-operacoes.adr.md
 
 import type { Aviso, Lancamento } from '../types'
+import { registrarLinhasDoAviso } from './referenciasRemocao'
 
 /**
  * Detecta se um lançamento corresponde a uma operação de investimento de renda fixa.
@@ -121,22 +122,25 @@ export function detectarInvestimentoAvisos(lancamentos: Lancamento[]): Aviso[] {
     )
   }
 
-  return [
-    {
-      // Id fixo: o detector emite no máximo um aviso por rodada, e o registry re-roda
-      // tudo do zero a cada "produzir" (D8 do ADR `fundacao-operacoes`).
-      id: 'investimento',
-      tipo: 'proposta',
-      origem: 'investimento',
-      mensagem,
-      alvo: ids.map(String),
-      permanece: [],
-      resumo:
-        `${partesResumo.join(' · ')}. Aplicar e resgatar não é gasto nem receita: o dinheiro ` +
-        `só muda de lugar entre as suas contas. Aprovar remove ` +
-        `${movimentacoes.length === 1 ? 'a linha' : `as ${movimentacoes.length} linhas`} da planilha.`,
-      estado: 'pendente',
-      mutacaoProposta: { verbo: 'remover', alvo: ids },
-    },
-  ]
+  const aviso: Aviso = {
+    // Id fixo: o detector emite no máximo um aviso por rodada, e o registry re-roda
+    // tudo do zero a cada "produzir" (D8 do ADR `fundacao-operacoes`).
+    id: 'investimento',
+    tipo: 'proposta',
+    origem: 'investimento',
+    mensagem,
+    alvo: ids.map(String),
+    permanece: [],
+    resumo:
+      `${partesResumo.join(' · ')}. Aplicar e resgatar não é gasto nem receita: o dinheiro ` +
+      `só muda de lugar entre as suas contas. Aprovar remove ` +
+      `${movimentacoes.length === 1 ? 'a linha' : `as ${movimentacoes.length} linhas`} da planilha.`,
+    estado: 'pendente',
+    mutacaoProposta: { verbo: 'remover', alvo: ids },
+  }
+  registrarLinhasDoAviso(
+    aviso,
+    movimentacoes.map(({ lancamento }) => lancamento),
+  )
+  return [aviso]
 }

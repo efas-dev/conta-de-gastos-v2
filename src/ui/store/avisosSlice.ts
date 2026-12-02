@@ -6,6 +6,7 @@
 
 import type { Aviso, Lancamento } from '../../types'
 import { atribuirIds } from '../../parsers/idSerial'
+import { linhasDoAviso } from '../../dominio/referenciasRemocao'
 
 /**
  * Registro de um lançamento removido por `aplicar`, guardando uma âncora por
@@ -205,33 +206,84 @@ export function selecionarContagemPendentes(state: StoreComAvisos): number {
  * sem `switch` por `origem`/detector (Decisão 1 do ADR `fundacao-operacoes`).
  *
  * Caminho definitivo: quando `aviso.mutacaoProposta` está presente com verbo
- * `'remover'`, o casamento é estritamente por `Lancamento.id` —
- * `mutacaoProposta.alvo` já carrega ids reais (`Mutacao`, `src/types.ts`).
- * Só é chamada para o verbo `'remover'` (ou avisos legados sem
- * `mutacaoProposta`) — o verbo `'adicionar'` (Task 3, ADR `vr-despesas`) tem
- * caminho próprio em `aplicar`, que nunca resolve alvos a remover.
+ * `'remover'`, a remoção casa os objetos capturados na detecção
+ * (`linhasDoAviso`). O id sozinho não basta — um id repetido (o rateio copia o
+ * da linha original para cada parte) fazia o filtro `ids.has(lancamento.id)`
+ * apagar toda linha com aquele número, inclusive uma que o cartão não nomeou.
+ * Se o objeto capturado já não está no array (a célula foi editada e o Immer
+ * trocou a instância), entra no máximo uma linha por id, de preferência a que
+ * ainda tem a mesma transcrição, data e valor.
  *
- * Ponte de compatibilidade transitória: avisos legados — produzidos pelos
- * detectores que ainda não migraram para o registry (T06/T07/T07-bis) — não
- * populam `mutacaoProposta` e carregam `alvo` como índice posicional textual.
- * Esses detectores nunca tiveram acesso a um id real no momento da detecção,
- * então a ponte resolve diretamente à referência do `Lancamento` que ocupa
- * aquela posição em `lancamentos` no momento da aplicação — sem depender de
- * `Lancamento.id` estar definido (alguns fixtures de teste anteriores a esta
- * task constroem `Lancamento` fora dos parsers e não atribuem `id`; ver
- * iteração-log, Task T03, "Debugging gate"). A remoção em `aplicar` casa por
- * referência de objeto contra o resultado desta função — nunca por índice.
- * Esta ponte é temporária: some quando os detectores restantes migrarem.
+ * Sem esse registro (aviso montado à mão nos testes, ou proposta anterior a
+ * esta âncora), vale a mesma regra de uma linha por id — nunca "todas com esse
+ * id". O verbo `'adicionar'` tem caminho próprio em `aplicar` e não passa aqui.
+ *
+ * Ponte de compatibilidade: avisos sem `mutacaoProposta` carregam `alvo` como
+ * índice posicional textual e resolvem a linha que ocupa essa posição agora.
+ * A remoção em `aplicar` casa por referência de objeto contra o resultado
+ * desta função — nunca por índice.
  */
 function resolverAlvoParaRemocao(aviso: Aviso, lancamentos: Lancamento[]): Lancamento[] {
   if (aviso.mutacaoProposta && aviso.mutacaoProposta.verbo === 'remover') {
-    const idsAlvo = new Set(aviso.mutacaoProposta.alvo)
-    return lancamentos.filter((lancamento) => idsAlvo.has(lancamento.id))
+    const capturadas = linhasDoAviso(aviso)
+    if (capturadas && capturadas.length > 0) {
+      return resolverLinhasCapturadas(capturadas, lancamentos)
+    }
+    return umaLinhaPorId(aviso.mutacaoProposta.alvo, lancamentos)
   }
 
   return aviso.alvo
     .map((indicePosicional) => lancamentos[Number(indicePosicional)])
     .filter((lancamento): lancamento is Lancamento => lancamento !== undefined)
+}
+
+/** No máximo uma linha por id, na ordem do alvo. Um id repetido não multiplica a remoção. */
+function umaLinhaPorId(ids: readonly number[], lancamentos: Lancamento[]): Lancamento[] {
+  const escolhidos: Lancamento[] = []
+  const usados = new Set<Lancamento>()
+  for (const id of ids) {
+    const linha = lancamentos.find((l) => l.id === id && !usados.has(l))
+    if (!linha) continue
+    usados.add(linha)
+    escolhidos.push(linha)
+  }
+  return escolhidos
+}
+
+/**
+ * Remove os objetos capturados. Para os que já saíram do array, substitui por
+ * uma única linha livre com o mesmo id — primeiro a que ainda carrega a mesma
+ * transcrição, data e valor, senão a primeira livre com esse id.
+ */
+function resolverLinhasCapturadas(
+  capturadas: readonly Lancamento[],
+  lancamentos: Lancamento[],
+): Lancamento[] {
+  const presentes = new Set(lancamentos)
+  const escolhidos: Lancamento[] = []
+  const usados = new Set<Lancamento>()
+
+  for (const capturada of capturadas) {
+    if (presentes.has(capturada) && !usados.has(capturada)) {
+      usados.add(capturada)
+      escolhidos.push(capturada)
+      continue
+    }
+    const substituto =
+      lancamentos.find(
+        (l) =>
+          !usados.has(l) &&
+          l.id === capturada.id &&
+          l.transcricao === capturada.transcricao &&
+          l.data === capturada.data &&
+          l.valor === capturada.valor,
+      ) ?? lancamentos.find((l) => !usados.has(l) && l.id === capturada.id)
+    if (!substituto) continue
+    usados.add(substituto)
+    escolhidos.push(substituto)
+  }
+
+  return escolhidos
 }
 
 /**
