@@ -622,9 +622,18 @@ export function lerIniciais(bytes: Uint8Array): string | null {
  * `rendimentos`). Mesmo padrão estrutural de `lerIniciais` (que lê B2),
  * diferindo apenas na célula alvo e na conversão final para `number`.
  *
+ * B5 no Modelo é a fórmula `B4+SUM(G9:G1004)` com um `<v>` em cache (no
+ * Modelo virgem, `0`). O gerador preenche B4 e a coluna de valores e deixa
+ * essa fórmula intocada — o Excel mostra o saldo final recalculado
+ * (`fullCalcOnLoad`), mas o `<v>` gravado no arquivo continua o do cache,
+ * quase sempre 0. Ler o cache devolveria o saldo errado para o rendimento
+ * do mês seguinte. Quando a fórmula é esse saldo (referência + SUM de uma
+ * coluna), o valor é calculado a partir das células; sem fórmula reconhecível,
+ * vale o número literal da célula.
+ *
  * @param bytes  Conteúdo binário do arquivo .xlsx.
- * @returns      Número da célula B5, ou null se ausente, vazia, não-numérica
- *               ou em caso de qualquer erro de parse (best-effort).
+ * @returns      Saldo final da aba Extrato, ou null se ausente, vazio,
+ *               não-numérico ou em caso de qualquer erro de parse (best-effort).
  */
 export function lerSaldoAnterior(bytes: Uint8Array): number | null {
   if (bytes.length === 0) return null
@@ -690,30 +699,9 @@ export function lerSaldoAnterior(bytes: Uint8Array): number | null {
 
   if (!sheetTarget) return null
 
-  // Carregar sharedStrings opcionalmente
-  const sharedStrings: string[] = []
-  const ssBytes = zip['xl/sharedStrings.xml']
-  if (ssBytes) {
-    try {
-      const ssDoc = new DOMParser().parseFromString(
-        decoder.decode(ssBytes),
-        'text/xml',
-      )
-      const siEls = ssDoc.getElementsByTagNameNS('*', 'si')
-      for (let i = 0; i < siEls.length; i++) {
-        const tEls = siEls[i].getElementsByTagNameNS('*', 't')
-        let text = ''
-        for (let j = 0; j < tEls.length; j++) {
-          text += tEls[j].textContent ?? ''
-        }
-        sharedStrings.push(text)
-      }
-    } catch {
-      // sem sharedStrings: células tipo "s" retornarão vazio
-    }
-  }
-
-  // Carregar a planilha da aba Extrato
+  // O saldo final é número ou fórmula numérica — shared strings não entram.
+  // A aba Extrato do mês fechado tem centenas de KB; varrer o DOM célula a
+  // célula trava a importação. Uma passagem no XML basta.
   const sheetPath = sheetTarget.startsWith('/')
     ? sheetTarget.slice(1)
     : `xl/${sheetTarget}`
@@ -721,37 +709,99 @@ export function lerSaldoAnterior(bytes: Uint8Array): number | null {
   const sheetBytes = zip[sheetPath]
   if (!sheetBytes) return null
 
-  let sheetDoc: Document
-  try {
-    sheetDoc = new DOMParser().parseFromString(
-      decoder.decode(sheetBytes),
-      'text/xml',
-    )
-  } catch {
-    return null
-  }
+  return saldoFinalDoXml(decoder.decode(sheetBytes))
+}
 
-  // Localizar a célula B5
-  const rowEls = sheetDoc.getElementsByTagNameNS('*', 'row')
-  for (let i = 0; i < rowEls.length; i++) {
-    const rowEl = rowEls[i]
-    const rowNum = parseInt(rowEl.getAttribute('r') ?? '0', 10)
-    if (rowNum !== 5) continue
+/**
+ * Fórmula de saldo final que sabemos avaliar: uma célula somada a um
+ * `SUM` de intervalo numa única coluna (`B4+SUM(G9:G1004)` no Modelo),
+ * em qualquer ordem. Referências absolutas (`$`) e espaços são ignorados.
+ */
+interface FormulaSaldoFinal {
+  referencia: string
+  coluna: string
+  de: number
+  ate: number
+}
 
-    const cellEls = rowEl.getElementsByTagNameNS('*', 'c')
-    for (let j = 0; j < cellEls.length; j++) {
-      const cell = cellEls[j]
-      const ref = cell.getAttribute('r') ?? ''
-      if (colLetterFromRef(ref) !== 'B') continue
-      const val = getCellText(cell, sharedStrings).trim()
-      if (!val) return null
-      const numero = Number(val)
-      return isNaN(numero) ? null : numero
+function interpretarFormulaSaldoFinal(formula: string): FormulaSaldoFinal | null {
+  const f = formula.replace(/\$/g, '').replace(/\s+/g, '').toUpperCase()
+  const direta = f.match(/^([A-Z]+\d+)\+SUM\(([A-Z]+)(\d+):\2(\d+)\)$/)
+  if (direta) {
+    return {
+      referencia: direta[1],
+      coluna: direta[2],
+      de: Number(direta[3]),
+      ate: Number(direta[4]),
     }
-    break // linha 5 encontrada mas sem célula B5
+  }
+  const invertida = f.match(/^SUM\(([A-Z]+)(\d+):\1(\d+)\)\+([A-Z]+\d+)$/)
+  if (invertida) {
+    return {
+      referencia: invertida[4],
+      coluna: invertida[1],
+      de: Number(invertida[2]),
+      ate: Number(invertida[3]),
+    }
+  }
+  return null
+}
+
+function avaliarFormulaSaldoFinal(formula: FormulaSaldoFinal, numeros: Map<string, number>): number {
+  const inicio = Math.min(formula.de, formula.ate)
+  const fim = Math.max(formula.de, formula.ate)
+  let centavos = Math.round((numeros.get(formula.referencia) ?? 0) * 100)
+  for (let linha = inicio; linha <= fim; linha++) {
+    const valor = numeros.get(`${formula.coluna}${linha}`)
+    if (valor === undefined) continue
+    centavos += Math.round(valor * 100)
+  }
+  return centavos / 100
+}
+
+/** Número em `<v>`, ignorando texto, booleano e erro. `attrs` traz o `t`. */
+function numeroDoMiolo(attrs: string, inner: string): number | null {
+  const t = /\bt="([^"]*)"/.exec(attrs)?.[1]
+  if (t === 's' || t === 'inlineStr' || t === 'str' || t === 'b' || t === 'e') return null
+  const v = /<v>([^<]*)<\/v>/.exec(inner)
+  if (!v) return null
+  const texto = v[1].trim()
+  if (texto === '') return null
+  const numero = Number(texto)
+  return Number.isFinite(numero) ? numero : null
+}
+
+/**
+ * Saldo final da aba Extrato, lido do XML numa passagem. Fórmula reconhecível
+ * é avaliada sobre as células (o cache de B5 mente depois que o mês foi
+ * preenchido). Célula literal cai no número gravado.
+ */
+function saldoFinalDoXml(xml: string): number | null {
+  const numeros = new Map<string, number>()
+  let formulaB5: string | null = null
+  let cacheB5: number | null = null
+  let achouB5 = false
+
+  // `r` sai primeiro, como o Excel e o gerador escrevem. Célula vazia (`/>`)
+  // ou com conteúdo. O miolo preguiçoso para na primeira `</c>`.
+  const celula = /<c r="([A-Z]+\d+)"([^>]*)\/>|<c r="([A-Z]+\d+)"([^>]*)>([\s\S]*?)<\/c>/g
+  for (const match of xml.matchAll(celula)) {
+    const ref = (match[1] ?? match[3]).toUpperCase()
+    const attrs = match[2] ?? match[4]
+    const inner = match[5] ?? ''
+    if (ref === 'B5') {
+      achouB5 = true
+      formulaB5 = /<f[^>]*>([\s\S]*?)<\/f>/.exec(inner)?.[1] ?? null
+      cacheB5 = numeroDoMiolo(attrs, inner)
+    }
+    const numero = numeroDoMiolo(attrs, inner)
+    if (numero !== null) numeros.set(ref, numero)
   }
 
-  return null
+  if (!achouB5) return null
+  const interpretada = formulaB5 ? interpretarFormulaSaldoFinal(formulaB5) : null
+  if (interpretada) return avaliarFormulaSaldoFinal(interpretada, numeros)
+  return cacheB5
 }
 
 // ---------------------------------------------------------------------------

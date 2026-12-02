@@ -98,10 +98,12 @@ const COMPLEMENTO_RESUMO_ORIGEM_ESPECIAL: Record<'valor-pendente' | 'pagamento-r
  * `Lancamento.origemEspecial`, materializado pelo parser — ADR `inspecao-proposta-conciliacao`,
  * Decisões 16/17) e gera uma proposta de remoção acionável por linha encontrada.
  *
- * `alvo` aponta o índice REAL da linha em `lancamentos` — a linha entra na grid como
- * lançamento normal (D16) até o usuário Aprovar a remoção, quando `aplicar()` (mecanismo já
- * existente do `avisosSlice`, por índice posicional) a retira. `permanece` fica sempre `[]`
- * (papel único "sai", sem contraparte que "fica"). `resumo` carrega o valor formatado.
+ * `alvo` aponta o índice REAL da linha em `lancamentos` no momento da detecção. O
+ * orquestrador (`ancorarRemocoesPosicionais`) troca esse índice pelo `Lancamento.id`
+ * antes do aviso chegar ao usuário — `aplicar()` remove por id, então aceitar um
+ * aviso depois que uma linha acima já saiu continua tirando esta linha, não a que
+ * escorregou para o índice antigo. `permanece` fica sempre `[]` (papel único "sai",
+ * sem contraparte que "fica"). `resumo` carrega o valor formatado.
  *
  * Função pura: não faz I/O, não tem efeito colateral, não referencia o store.
  */

@@ -341,11 +341,11 @@ describe('Task 12 — integração: form_rendimentos não quebra o registry real
     const avisos = orquestrarDeteccao(lancamentos, detectores, undefined, '2026-08')
     const avisosConciliacao = avisos.filter((a) => a.origem === 'conciliacao')
 
-    // índice 2 é o lançamento form_rendimentos — nenhum aviso de conciliação pode referenciá-lo,
-    // pois a fonte nunca entra em fontesFatura/fontesExtrato (classificarFontePorPrefixo).
+    // form_rendimentos nunca entra em fontesFatura/fontesExtrato. O alvo da
+    // conciliação é o id da linha, então a prova é o id — não o índice 2.
     for (const aviso of avisosConciliacao) {
-      expect(aviso.alvo).not.toContain('2')
-      expect(aviso.permanece).not.toContain('2')
+      expect(aviso.alvo).not.toContain(String(lancRendimentos.id))
+      expect(aviso.permanece).not.toContain(String(lancRendimentos.id))
     }
 
     // confirma, via classificação direta, que form_rendimentos nunca é fatura nem extrato.

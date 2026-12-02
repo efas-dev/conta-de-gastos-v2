@@ -553,9 +553,9 @@ describe('detectores — T06 (migração dos 3 detectores legados)', () => {
     const avisoValorPendente = avisos.find((a) => a.origem === 'valor-pendente')
 
     expect(avisoValorPendente).toBeDefined()
-    // índice 3 = posição real de faturaValorPendente em todosLancamentos, não 1
-    // (que seria o índice relativo à fatia por fonte 'Nubank': [faturaComum, faturaValorPendente]).
-    expect(avisoValorPendente?.alvo).toEqual(['3'])
+    // id 4 de faturaValorPendente — não o índice 3, que apodrece quando uma linha acima sai.
+    expect(avisoValorPendente?.alvo).toEqual(['4'])
+    expect(avisoValorPendente?.mutacaoProposta).toEqual({ verbo: 'remover', alvo: [4] })
   })
 
   it('pagamento-recebido: alvo aponta o índice GLOBAL correto mesmo quando a fatura não é a primeira fonte do array total', () => {
@@ -574,7 +574,8 @@ describe('detectores — T06 (migração dos 3 detectores legados)', () => {
     const avisoPagamentoRecebido = avisos.find((a) => a.origem === 'pagamento-recebido')
 
     expect(avisoPagamentoRecebido).toBeDefined()
-    expect(avisoPagamentoRecebido?.alvo).toEqual(['2'])
+    expect(avisoPagamentoRecebido?.alvo).toEqual(['3'])
+    expect(avisoPagamentoRecebido?.mutacaoProposta).toEqual({ verbo: 'remover', alvo: [3] })
   })
 
   it('conciliacao: com mesRef fornecido, alvo/permanece remapeados para índices globais idênticos ao call-site legado', () => {
@@ -590,9 +591,10 @@ describe('detectores — T06 (migração dos 3 detectores legados)', () => {
     const avisoConciliacao = avisos.find((a) => a.origem === 'conciliacao' && a.tipo === 'proposta')
 
     expect(avisoConciliacao).toBeDefined()
-    // alvo: índice global de extratoPagamento (1); permanece: índices globais de faturaA/faturaB (2, 3).
-    expect(avisoConciliacao?.alvo).toEqual(['1'])
-    expect(avisoConciliacao?.permanece).toEqual(['2', '3'])
+    // alvo: id de extratoPagamento (2); permanece: ids de faturaA/faturaB (3, 4).
+    expect(avisoConciliacao?.alvo).toEqual(['2'])
+    expect(avisoConciliacao?.permanece).toEqual(['3', '4'])
+    expect(avisoConciliacao?.mutacaoProposta).toEqual({ verbo: 'remover', alvo: [2] })
   })
 
   it('conciliacao: sem mesRef no contexto, não produz aviso (degradação sem quebrar)', () => {
@@ -685,7 +687,29 @@ describe('detectores — T06 (migração dos 3 detectores legados)', () => {
       (a) => origensDestaParidade.includes(a.origem),
     )
 
-    expect(avisosNovo).toEqual(avisosLegado)
+    // O call-site legado ainda fala índice. O orquestrador entrega o mesmo aviso,
+    // com alvo/permanece trocados pelo id da linha que aquele índice nomeava.
+    const semAncora = (aviso: Aviso) => ({
+      ...aviso,
+      alvo: [],
+      permanece: [],
+      mutacaoProposta: undefined,
+    })
+    expect(avisosNovo.map(semAncora)).toEqual(avisosLegado.map(semAncora))
+    for (const aviso of avisosNovo) {
+      const legado = avisosLegado.find((a) => a.id === aviso.id)
+      expect(legado).toBeDefined()
+      const idsDoIndice = (indices: string[]) =>
+        indices.map((indice) => String(todosLancamentos[Number(indice)].id))
+      expect(aviso.alvo).toEqual(idsDoIndice(legado!.alvo))
+      expect(aviso.permanece).toEqual(idsDoIndice(legado!.permanece))
+      if (aviso.tipo === 'proposta' && aviso.alvo.length > 0) {
+        expect(aviso.mutacaoProposta).toEqual({
+          verbo: 'remover',
+          alvo: aviso.alvo.map(Number),
+        })
+      }
+    }
   })
 })
 
@@ -714,8 +738,8 @@ describe('detectores — Task 6 (classificação de conciliação por prefixo, n
     const avisoConciliacao = avisos.find((a) => a.origem === 'conciliacao' && a.tipo === 'proposta')
 
     expect(avisoConciliacao).toBeDefined()
-    expect(avisoConciliacao?.alvo).toEqual(['2']) // índice global de extratoPagamento
-    expect(avisoConciliacao?.permanece).toEqual(['0', '1']) // índices globais de faturaA/faturaB
+    expect(avisoConciliacao?.alvo).toEqual(['3']) // id de extratoPagamento
+    expect(avisoConciliacao?.permanece).toEqual(['1', '2']) // ids de faturaA/faturaB
   })
 
   it('TL-E: mês-ref desalinhado sem casamento exato de total — informativo com candidatos próximos, não silêncio', () => {
@@ -777,10 +801,9 @@ describe('detectores — Task 2 (spec vr-despesas): conciliação exclui fonte f
     const avisoConciliacao = avisos.find((a) => a.origem === 'conciliacao' && a.tipo === 'proposta')
 
     expect(avisoConciliacao).toBeDefined()
-    // form_vr não entra nos ids remapeados de fatura nem de extrato — só faturaA (índice 0) e
-    // extratoPagamento (índice 1) participam da conciliação.
-    expect(avisoConciliacao?.alvo).toEqual(['1'])
-    expect(avisoConciliacao?.permanece).toEqual(['0'])
+    // form_vr não entra nos alvos — só faturaA (id 1) e extratoPagamento (id 2).
+    expect(avisoConciliacao?.alvo).toEqual(['2'])
+    expect(avisoConciliacao?.permanece).toEqual(['1'])
   })
 
   it('TL-30: lançamentos SOMENTE form_vr (sem fatura/extrato real) não produzem aviso de conciliação e não lançam', () => {
@@ -814,8 +837,8 @@ describe('detectores — item 38: a fonte "manual" fica fora de todos os detecto
     const avisoConciliacao = avisos.find((a) => a.origem === 'conciliacao' && a.tipo === 'proposta')
 
     expect(avisoConciliacao).toBeDefined()
-    expect(avisoConciliacao?.alvo).toEqual(['1'])
-    expect(avisoConciliacao?.permanece).toEqual(['0'])
+    expect(avisoConciliacao?.alvo).toEqual(['2'])
+    expect(avisoConciliacao?.permanece).toEqual(['1'])
   })
 
   it('TL-38-12: o registry inteiro roda sobre uma grid que só tem linhas manuais em branco, sem lançar', () => {

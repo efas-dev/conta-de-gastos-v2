@@ -315,7 +315,70 @@ export function orquestrarDeteccao(
     }
   }
 
-  return deduplicarPorPrecedenciaDeAlvo(avisos)
+  // Índices posicionais de valor-pendente, pagamento-recebido e conciliação são
+  // resolvidos para `Lancamento.id` AQUI, com o array ainda intacto. `aplicar`
+  // casa por id; um índice gravado na detecção aponta para a linha errada assim
+  // que uma linha acima é removida.
+  return ancorarRemocoesPosicionais(deduplicarPorPrecedenciaDeAlvo(avisos), lancamentos)
+}
+
+/**
+ * Origens cujo `Aviso.alvo` (e `permanece`, na conciliação) ainda nasce como
+ * índice posicional no array total. As demais origens que removem linha já
+ * gravam `Lancamento.id` em `mutacaoProposta` no próprio detector.
+ */
+const ORIGENS_ALVO_POSICIONAL = new Set(['valor-pendente', 'pagamento-recebido', 'conciliacao'])
+
+/**
+ * Traduz um índice textual do array de detecção para o `Lancamento.id` que
+ * ocupava essa posição. `undefined` quando o índice não é um inteiro, cai
+ * fora do array ou o lançamento não tem id — nesse caso a âncora inteira é
+ * abandonada e o aviso segue no formato posicional (ponte legada do slice).
+ */
+function idNoIndice(lancamentos: Lancamento[], indiceTextual: string): number | undefined {
+  if (!/^\d+$/.test(indiceTextual)) return undefined
+  const lancamento = lancamentos[Number(indiceTextual)]
+  if (!lancamento || typeof lancamento.id !== 'number') return undefined
+  return lancamento.id
+}
+
+/**
+ * Reescreve propostas posicionais para mirar `Lancamento.id`.
+ *
+ * Roda DEPOIS de `deduplicarPorPrecedenciaDeAlvo`: na deduplicação essas
+ * origens ainda não tinham `mutacaoProposta`, e passar a reivindicá-las ali
+ * mudaria quais avisos aparecem. A âncora só existe para a remoção (e para o
+ * realce, que lê o mesmo id) continuar correta depois que o array encolhe.
+ *
+ * `alvo` e `permanece` passam a carregar o mesmo id que `mutacaoProposta`,
+ * senão a inspeção seguiria comparando o índice obsoleto com a posição.
+ */
+function ancorarRemocoesPosicionais(avisos: Aviso[], lancamentos: Lancamento[]): Aviso[] {
+  return avisos.map((aviso) => {
+    if (aviso.tipo !== 'proposta' || aviso.mutacaoProposta) return aviso
+    if (!ORIGENS_ALVO_POSICIONAL.has(aviso.origem) || aviso.alvo.length === 0) return aviso
+
+    const idsAlvo: number[] = []
+    for (const indice of aviso.alvo) {
+      const id = idNoIndice(lancamentos, indice)
+      if (id === undefined) return aviso
+      idsAlvo.push(id)
+    }
+
+    const idsPermanece: number[] = []
+    for (const indice of aviso.permanece) {
+      const id = idNoIndice(lancamentos, indice)
+      if (id === undefined) return aviso
+      idsPermanece.push(id)
+    }
+
+    return {
+      ...aviso,
+      alvo: idsAlvo.map(String),
+      permanece: idsPermanece.map(String),
+      mutacaoProposta: { verbo: 'remover', alvo: idsAlvo },
+    }
+  })
 }
 
 /**

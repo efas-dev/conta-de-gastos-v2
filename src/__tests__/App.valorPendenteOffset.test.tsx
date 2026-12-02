@@ -147,13 +147,16 @@ describe('App — alvo de valor-pendente/pagamento-recebido no espaço de índic
     expect(propostaValorPendente).toBeDefined()
     expect(propostaPagamentoRecebido).toBeDefined()
 
-    // `alvo` precisa apontar para a linha REAL em `state.lancamentos` — não para a
-    // linha deslocada pelo offset dos 2 lançamentos da primeira fatura.
-    const indiceRealValorPendente = Number(propostaValorPendente!.alvo[0])
-    expect(lancamentos[indiceRealValorPendente]?.transcricao).toBe('Valor pendente do mês anterior')
-
-    const indiceRealPagamentoRecebido = Number(propostaPagamentoRecebido!.alvo[0])
-    expect(lancamentos[indiceRealPagamentoRecebido]?.transcricao).toBe('Pagamento recebido')
+    // `alvo` é o `Lancamento.id` da linha real — não o índice na sublista do
+    // arquivo, nem o índice no array total (esse escorrega quando uma linha
+    // acima é removida).
+    const porId = (ref: string) => lancamentos.find((l) => String(l.id) === ref)
+    expect(porId(propostaValorPendente!.alvo[0])?.transcricao).toBe('Valor pendente do mês anterior')
+    expect(porId(propostaPagamentoRecebido!.alvo[0])?.transcricao).toBe('Pagamento recebido')
+    expect(propostaValorPendente!.mutacaoProposta).toEqual({
+      verbo: 'remover',
+      alvo: [porId(propostaValorPendente!.alvo[0])!.id],
+    })
   })
 
   it('arquivo único (offset 0) — alvo continua correto', async () => {
@@ -167,8 +170,8 @@ describe('App — alvo de valor-pendente/pagamento-recebido no espaço de índic
       .getState()
       .avisosAcionaveis.avisos.find((a) => a.origem === 'valor-pendente')
     expect(propostaValorPendente).toBeDefined()
-    const indiceReal = Number(propostaValorPendente!.alvo[0])
-    expect(lancamentos[indiceReal]?.transcricao).toBe('Valor pendente do mês anterior')
+    const linha = lancamentos.find((l) => String(l.id) === propostaValorPendente!.alvo[0])
+    expect(linha?.transcricao).toBe('Valor pendente do mês anterior')
   })
 
   it('nenhuma duplicação: cada origem gera exatamente uma proposta por linha', async () => {

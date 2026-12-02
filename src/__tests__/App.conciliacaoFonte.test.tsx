@@ -212,19 +212,24 @@ describe('App — remapeamento de aviso.permanece quando a fatura NÃO é o prim
     expect(proposta).toBeDefined()
 
     // Os 2 lançamentos da fatura (Livraria/Farmácia) devem estar em `permanece`,
-    // identificados pelos seus índices REAIS em `state.lancamentos` — não pelos
-    // índices 0/1 relativos ao subconjunto da fatura isolado.
-    const indicesPermanece = proposta!.permanece.map(Number)
-    const transcricoesPermanece = indicesPermanece.map((i) => lancamentos[i]?.transcricao)
+    // identificados pelo `Lancamento.id` — não pelos índices 0/1 relativos ao
+    // subconjunto da fatura, nem pelo índice global, que apodrece se uma linha
+    // acima for removida antes de o aviso ser aceito.
+    const transcricaoPorId = (ref: string) =>
+      lancamentos.find((l) => String(l.id) === ref)?.transcricao
+    const transcricoesPermanece = proposta!.permanece.map((ref) => transcricaoPorId(ref))
     expect(transcricoesPermanece).toContain('Livraria Fictícia')
     expect(transcricoesPermanece).toContain('Farmácia Fictícia')
 
-    // Nenhum índice de `permanece` deve apontar para um lançamento do extrato.
+    // Nenhum id de `permanece` deve apontar para um lançamento do extrato.
     expect(transcricoesPermanece).not.toContain('Pagamento de fatura')
     expect(transcricoesPermanece).not.toContain('Outro débito fictício')
 
-    // `alvo` continua correto (já coberto pela Task 8) — aponta para o item do extrato.
-    const indicesAlvo = proposta!.alvo.map(Number)
-    expect(indicesAlvo.map((i) => lancamentos[i]?.transcricao)).toEqual(['Pagamento de fatura'])
+    // `alvo` aponta o pagamento no extrato, pelo id.
+    expect(proposta!.alvo.map((ref) => transcricaoPorId(ref))).toEqual(['Pagamento de fatura'])
+    expect(proposta!.mutacaoProposta).toEqual({
+      verbo: 'remover',
+      alvo: proposta!.alvo.map(Number),
+    })
   })
 })

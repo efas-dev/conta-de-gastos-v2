@@ -407,6 +407,11 @@ const ORIGENS_COM_EFEITO_GRID = new Set([
  * Comparar id contra índice não casaria nunca — e pior, poderia casar por acidente quando um id
  * coincidisse com a posição de outra linha, destacando a linha errada. Por isso a comparação é
  * decidida pela origem, não por heurística.
+ *
+ * `valor-pendente`, `pagamento-recebido` e `conciliacao` nascem com índice, mas o orquestrador
+ * reescreve `alvo`/`permanece` para `Lancamento.id` e grava `mutacaoProposta` de remoção.
+ * `avisoResolveAlvoPorId` trata esse aviso ancorado como id — um aviso dessas origens sem
+ * `mutacaoProposta` (fixture antiga, ponte legada) continua posicional.
  */
 const ORIGENS_ALVO_POR_ID = new Set([
   'transferencia-interna',
@@ -414,6 +419,12 @@ const ORIGENS_ALVO_POR_ID = new Set([
   'reembolso',
   'classificacao-similaridade',
 ])
+
+/** `true` quando `alvo` e `permanece` carregam `Lancamento.id`, não a posição no array. */
+function avisoResolveAlvoPorId(aviso: Aviso): boolean {
+  if (ORIGENS_ALVO_POR_ID.has(aviso.origem)) return true
+  return aviso.mutacaoProposta?.verbo === 'remover'
+}
 
 /**
  * Conjuntos de identidade para os papéis "sai"/"fica" da inspeção.
@@ -442,7 +453,7 @@ export function derivarContextoInspecao(
   return {
     alvoSet: new Set(aviso.alvo),
     permaneceSet: new Set(aviso.permanece),
-    porId: ORIGENS_ALVO_POR_ID.has(aviso.origem),
+    porId: avisoResolveAlvoPorId(aviso),
   }
 }
 
@@ -545,7 +556,7 @@ export function indicesEnvolvidos(
 
   if (!aviso || !ORIGENS_COM_EFEITO_GRID.has(aviso.origem)) return extra
   const bruto = [...aviso.alvo, ...aviso.permanece]
-  if (!ORIGENS_ALVO_POR_ID.has(aviso.origem)) return [...bruto.map(Number), ...extra]
+  if (!avisoResolveAlvoPorId(aviso)) return [...bruto.map(Number), ...extra]
   const posicaoPorId = new Map(lancamentos.map((l, i) => [String(l.id), i]))
   return [
     ...bruto.map((id) => posicaoPorId.get(id)).filter((i): i is number => i !== undefined),
@@ -623,7 +634,7 @@ export function calcularLinhaAncoraVisual(
     return undefined
   }
   let indiceRealAncora: number | undefined
-  if (ORIGENS_ALVO_POR_ID.has(aviso.origem)) {
+  if (avisoResolveAlvoPorId(aviso)) {
     const posicaoPorId = new Map(lancamentos.map((l, i) => [String(l.id), i]))
     indiceRealAncora = posicaoPorId.get(aviso.alvo[0])
   } else {
