@@ -1,7 +1,10 @@
 // ADR: see Docs/specs/fundacao-operacoes.adr.md
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { strToU8, zipSync } from 'fflate'
 import React from 'react'
 import { TelaImportacao } from '../TelaImportacao'
 import * as leitor from '../../../excel/reader/leitor'
@@ -206,11 +209,11 @@ describe('TelaImportacao', () => {
 
   // Task B13a (spec patches-ui-ux, F2): copy do dropzone declara a liberdade do
   // drag-and-drop em qualquer lugar da tela e a aceitação de .xlsx do mês anterior.
-  it('dropzone exibe a copy "ou solte em qualquer lugar da tela · CSV, TXT ou .xlsx do mês anterior · vários de uma vez" (Task B13a)', () => {
+  it('dropzone exibe a copy "ou solte em qualquer lugar da tela · CSV, TXT, ZIP ou .xlsx do mês anterior · vários de uma vez" (Task B13a)', () => {
     render(<TelaImportacao {...props()} />)
 
     expect(
-      screen.getByText('ou solte em qualquer lugar da tela · CSV, TXT ou .xlsx do mês anterior · vários de uma vez'),
+      screen.getByText('ou solte em qualquer lugar da tela · CSV, TXT, ZIP ou .xlsx do mês anterior · vários de uma vez'),
     ).toBeInTheDocument()
   })
 
@@ -661,6 +664,73 @@ describe('TelaImportacao', () => {
       await waitFor(() => expect(screen.getByText('fatura_itau.xlsx')).toBeInTheDocument())
       expect(screen.getByText('extrato.csv')).toBeInTheDocument()
       expect(screen.getAllByText('Remover')).toHaveLength(2)
+    })
+  })
+
+  describe('ZIP com senha', () => {
+    function arquivoZip(nome: string, bytes: Uint8Array): File {
+      const copia = new Uint8Array(bytes)
+      const file = new File([copia], nome, { type: 'application/zip' })
+      Object.defineProperty(file, 'arrayBuffer', {
+        value: () => Promise.resolve(copia.buffer),
+      })
+      return file
+    }
+
+    it('ZIP criptografado pede a senha e mostra erro em português se ela estiver errada', async () => {
+      const bytes = new Uint8Array(
+        readFileSync(join(__dirname, '../../../parsers/__tests__/fixtures/fatura_c6.zip')),
+      )
+      const { container } = render(<TelaImportacao {...props()} />)
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement
+
+      await act(async () => {
+        fireEvent.change(input, { target: { files: [arquivoZip('Fatura-exemplo.zip', bytes)] } })
+      })
+
+      expect(await screen.findByTestId('modal-senha-zip')).toBeInTheDocument()
+      expect(screen.getByText('Fatura-exemplo.zip')).toBeInTheDocument()
+      fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'errada' } })
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId('modal-senha-zip'))
+      })
+
+      expect(await screen.findByTestId('erro-senha-zip')).toHaveTextContent(
+        'Senha incorreta. Verifique a senha do ZIP e tente novamente.',
+      )
+      expect(screen.queryByText('Fatura_2026-12-10.csv')).not.toBeInTheDocument()
+    })
+
+    it('com a senha da amostra fictícia, o CSV interno entra na lista', async () => {
+      const bytes = new Uint8Array(
+        readFileSync(join(__dirname, '../../../parsers/__tests__/fixtures/extrato_c6.zip')),
+      )
+      const { container } = render(<TelaImportacao {...props()} />)
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement
+
+      await act(async () => {
+        fireEvent.change(input, { target: { files: [arquivoZip('extrato-exemplo.zip', bytes)] } })
+      })
+      fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'teste123' } })
+      await act(async () => {
+        fireEvent.submit(screen.getByTestId('modal-senha-zip'))
+      })
+
+      await waitFor(() => expect(screen.getByText('extrato-exemplo.csv')).toBeInTheDocument())
+      expect(screen.queryByTestId('modal-senha-zip')).not.toBeInTheDocument()
+    })
+
+    it('ZIP sem senha entra direto, sem modal', async () => {
+      const bytes = zipSync({ 'extrato.csv': strToU8('coluna\n') })
+      const { container } = render(<TelaImportacao {...props()} />)
+      const input = container.querySelector('input[type="file"]') as HTMLInputElement
+
+      await act(async () => {
+        fireEvent.change(input, { target: { files: [arquivoZip('livre.zip', bytes)] } })
+      })
+
+      await waitFor(() => expect(screen.getByText('extrato.csv')).toBeInTheDocument())
+      expect(screen.queryByTestId('modal-senha-zip')).not.toBeInTheDocument()
     })
   })
 })

@@ -1,0 +1,13 @@
+Data de Compra;Nome no Cartão;Final do Cartão;Categoria;Descrição;Parcela;Valor (em US$);Cotação (em R$);Valor (em R$)
+10/06/2026;FULANO D T SILVA;1111;Varejos Diversos;Parcelamento de Fatura Protegi;6/10;0;0;300.00
+03/07/2026;FULANO D T SILVA;1111;Serviços pessoais;LOJA EXEMPLO;5/6;0;0;800.00
+28/07/2026;FULANO D T SILVA;1111;Associação;ASAAS       *EXEMPLO;5/6;0;0;700.00
+20/08/2026;FULANO D T SILVA;1111;Serviços financeiros;S2P*EXEMPLOTECNOLO;4/10;0;0;650.00
+02/11/2026;FULANO D T SILVA;2222;Entretenimento;SERVICO STREAMING;Única;0;0;40.00
+05/11/2026;FULANO D T SILVA;2222;Departamento / Desconto;LOJA ONLINE   *LOJA ONLINE;Única;0;0;30.00
+10/11/2026;FULANO D T SILVA;2222;-;"Inclusao de Pagamento    ";Única;0;0;-4000.00
+19/11/2026;FULANO D T SILVA;2222;Transporte;DL          *APPCORRIDAS;Única;0;0;15.00
+27/11/2026;FULANO D T SILVA;2222;Restaurante / Lanchonete / Bar;RESTAURANTE EXEMPLO;Única;0;0;25.00
+29/11/2026;FULANO D T SILVA;2222;-;Anuidade Diferenciada;2/12;0;0;50.00
+29/11/2026;FULANO D T SILVA;2222;-;Estorno Tarifa;Única;0;0;-50.00
+30/11/2026;FULANO D T SILVA;2222;Elétrico;SOFTWARE* ASSINATURA  SA;Única;10.00;5.00;50.10

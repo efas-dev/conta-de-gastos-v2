@@ -1,0 +1,22 @@
+﻿EXTRATO DE CONTA CORRENTE C6 BANK
+
+Agência: 1 / Conta: 123456789
+Extrato gerado em 07/12/2026 - as 18:09:20
+
+Extrato de 01/11/2026 a 30/11/2026
+
+
+Data Lançamento,Data Contábil,Título,Descrição,Entrada(R$),Saída(R$),Saldo do Dia(R$)
+02/11/2026,03/11/2026,Pix recebido de Empresa Exemplo Ltda,Pix recebido de Empresa Exemplo Ltda,200.00,0.00,300.00
+03/11/2026,03/11/2026,Pix recebido de Fulano de Tal,terapeuta,300.00,0.00,300.00
+03/11/2026,03/11/2026,IOF CHEQUE ESPECIAL,,0.00,4.00,300.00
+04/11/2026,03/11/2026,JUROS CHEQUE ESP,,0.00,26.00,300.00
+04/11/2026,04/11/2026,Pix enviado para Operadora Exemplo S A,TRANSF ENVIADA PIX,0.00,80.00,220.00
+06/11/2026,06/11/2026,Débito de Cartão,ESTACIONAMENTO EXEMPLO SAO PAULO     BRA. Cartão 2222,0.00,30.00,190.00
+10/11/2026,10/11/2026,PAGAMENTO DE EMPRESTIMO 6 DE 18,"CO000000001 Pagto Emprestimo 6 de 18 ",0.00,500.00,-310.00
+10/11/2026,10/11/2026,Pix recebido de FULANO D T SILVA,Pix recebido de FULANO D T SILVA,4000.00,0.00,-310.00
+10/11/2026,10/11/2026,PGTO FAT CARTAO C6,Fatura de cartão,0.00,4000.00,-310.00
+20/11/2026,19/11/2026,Devol recebida pix de DELIVERY EXEMPLO S.A.,Devol recebida pix de DELIVERY EXEMPLO S.A.,20.00,0.00,-310.00
+20/11/2026,19/11/2026,DEVOL ENVIADA PIX,DEVOL ENVIADA PIX,0.00,20.00,-310.00
+28/11/2026,30/11/2026,Pix recebido de Beltrano Exemplo,Pix recebido de Beltrano Exemplo,100.00,0.00,-250.00
+30/11/2026,30/11/2026,Débito de Cartão,LANCHONETE EXEMPLO     SAO PAULO     BRA. Cartão 2222,0.00,40.00,-250.00
