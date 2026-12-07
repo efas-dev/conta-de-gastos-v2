@@ -5,9 +5,10 @@
  * valores pt-BR com vírgula decimal entre aspas (`"1.000,00"`). Não trata aspas
  * escapadas (`""`), que os extratos suportados não usam.
  *
- * Compartilhado pelos parsers que usam CSV separado por vírgula (Nubank, BB).
+ * Compartilhado pelos parsers CSV (vírgula no Nubank, BB e extrato C6; ponto e
+ * vírgula na fatura C6). O separador default permanece a vírgula.
  */
-export function parsearLinhaCsv(linha: string): string[] {
+export function parsearLinhaCsv(linha: string, separador = ','): string[] {
   const campos: string[] = []
   let campo = ''
   let dentroAspas = false
@@ -16,7 +17,7 @@ export function parsearLinhaCsv(linha: string): string[] {
     const char = linha[i]
     if (char === '"') {
       dentroAspas = !dentroAspas
-    } else if (char === ',' && !dentroAspas) {
+    } else if (char === separador && !dentroAspas) {
       campos.push(campo)
       campo = ''
     } else {

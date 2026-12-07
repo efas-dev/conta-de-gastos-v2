@@ -71,6 +71,13 @@ pelos redutores de estado, não pelo desenho.
 | `extrato_nubank`  | Extrato Nubank     | CSV     |
 | `fatura_nubank`   | Fatura Nubank (CC) | CSV     |
 | `extrato_itau`    | Extrato Itaú       | TXT     |
+| `extrato_c6`      | Extrato C6 Bank    | CSV ou ZIP com senha |
+| `fatura_c6`       | Fatura C6 (CC)     | CSV ou ZIP com senha |
+
+O C6 manda o extrato e a fatura por e-mail dentro de um ZIP criptografado. O app
+aceita o `.zip` ou o CSV já extraído. Quando o ZIP pede senha, ela é digitada na
+aba, usada só para abrir o arquivo e descartada em seguida — não fica no código
+nem sai do navegador.
 
 > Suporte a PDF e a outros bancos está no roadmap — o formato PDF é best-effort. Prefira sempre
 > CSV/TXT, que são mais confiáveis.

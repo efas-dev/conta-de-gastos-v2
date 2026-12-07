@@ -311,12 +311,18 @@ describe('produzirLancamentos — avisos acionáveis (T5)', () => {
     expect(() => produzirLancamentos('csv', [], 'ES')).not.toThrow()
   })
 
-  it('o parser nunca recebe referência a adicionarAvisos nem ao store — parsear é chamado só com o conteúdo CSV', () => {
+  it('o parser nunca recebe referência a adicionarAvisos nem ao store — só o CSV e o contexto de arquivo', () => {
     const adicionarAvisos = vi.fn()
-    produzirLancamentos('csv', [], 'ES', [], adicionarAvisos)
-    const parserRetornado = vi.mocked(detectar).mock.results[0].value as { parsear: (c: string) => unknown }
-    expect(parserRetornado.parsear).toHaveBeenCalledWith('csv')
+    produzirLancamentos('csv', [], 'ES', [], adicionarAvisos, '2026-12', 'Fatura_2026-12-10.csv')
+    const parserRetornado = vi.mocked(detectar).mock.results[0].value as {
+      parsear: { mock: { calls: unknown[][] } }
+    }
     expect(parserRetornado.parsear).toHaveBeenCalledTimes(1)
+    expect(parserRetornado.parsear).toHaveBeenCalledWith('csv', {
+      nomeArquivo: 'Fatura_2026-12-10.csv',
+      mesReferencia: '2026-12',
+    })
+    expect(parserRetornado.parsear.mock.calls[0]).not.toContain(adicionarAvisos)
   })
 
   it('continua retornando { lancamentos, dicEntries, avisos } — regressão do contrato existente', () => {

@@ -152,6 +152,7 @@ export async function handleProduzir(deps: DepsHandleProduzir): Promise<void> {
       [],
       adicionarAvisosAcionaveis,
       mesEscolhido,
+      arquivo.name,
     )
     todosLancamentos.push(...lans)
     for (const av of avs) {

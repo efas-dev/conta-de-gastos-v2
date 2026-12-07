@@ -3,20 +3,25 @@
 
 import { extratoNubank, ErroArquivoNaoReconhecido } from './extrato_nubank'
 import type { ResultadoParse } from '../types'
+import type { ContextoParse } from './contexto'
 import { faturaNumbank } from './fatura_nubank'
 import { extratoItau } from './extrato_itau'
 import { extratoInter } from './extrato_inter'
 import { extratoBb } from './extrato_bb'
+import { extratoC6 } from './extrato_c6'
+import { faturaC6 } from './fatura_c6'
 
 /**
  * Contrato de um parser de extrato/fatura bancária.
  *
  * `aceita` é o discriminador de formato: deve ser barato (lê apenas o cabeçalho).
  * `parsear` produz o resultado em modo best-effort (D6 do ADR).
+ * `contexto` é opcional: nome do arquivo e mês de referência, usados pela fatura
+ * C6 para datar parcela antiga. Os parsers que não precisam dele ignoram.
  */
 export interface Parser {
   aceita(conteudo: string): boolean
-  parsear(conteudo: string): ResultadoParse
+  parsear(conteudo: string, contexto?: ContextoParse): ResultadoParse
 }
 
 /**
@@ -27,8 +32,17 @@ export interface Parser {
  * (capturando o saldo como valor) — hoje o preâmbulo do Inter impede a colisão, mas
  * extrato_inter vem ANTES de extrato_itau para que a detecção pelo header explícito
  * vença caso essa premissa mude. extrato_nubank vem primeiro por ser o parser original.
+ * C6 vem antes do Itaú pelo mesmo motivo: o discriminador é o cabeçalho explícito.
  */
-const parsers: Parser[] = [extratoNubank, faturaNumbank, extratoInter, extratoBb, extratoItau]
+const parsers: Parser[] = [
+  extratoNubank,
+  faturaNumbank,
+  extratoC6,
+  faturaC6,
+  extratoInter,
+  extratoBb,
+  extratoItau,
+]
 
 /**
  * Retorna o parser adequado para o conteúdo fornecido.
@@ -45,3 +59,4 @@ export function detectar(conteudo: string): Parser {
 }
 
 export { ErroArquivoNaoReconhecido } from './extrato_nubank'
+export type { ContextoParse } from './contexto'

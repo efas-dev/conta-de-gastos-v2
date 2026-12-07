@@ -105,8 +105,9 @@ export interface ResultadoProduzir {
  * @param mesReferencia    Mês de referência escolhido na tela (`YYYY-MM`), repassado como
  *   segundo argumento ao parser binário aceito — usado por `fatura_itau_cc.parsear` como
  *   fallback de data para parcelas de meses anteriores sem vencimento no arquivo (Decisão 1 do
- *   ADR `fatura-itau-xlsx`). Ignorado no caminho de texto (os 5 parsers existentes não o
- *   recebem — contrato `Parser` inalterado).
+ *   ADR `fatura-itau-xlsx`). No caminho de texto vai em `contexto.mesReferencia`.
+ * @param nomeArquivo      Nome do arquivo (CSV solto ou CSV interno do ZIP). A fatura C6 lê
+ *   o vencimento de `Fatura_AAAA-MM-DD` para datar parcela antiga. Opcional.
  */
 export function produzirLancamentos(
   entrada: string | Uint8Array,
@@ -115,6 +116,7 @@ export function produzirLancamentos(
   lancamentosExtrato: Lancamento[] = [],
   adicionarAvisos: (avisos: Aviso[]) => void = () => {},
   mesReferencia?: string,
+  nomeArquivo?: string,
 ): ResultadoProduzir {
   const avisos: string[] = []
   // Avisos informativos migrados para o canal único (slice `avisosAcionaveis`,
@@ -141,7 +143,7 @@ export function produzirLancamentos(
     linhasIgnoradas = resultado.linhasIgnoradas
   } else {
     const parser = detectar(entrada)
-    const resultado = parser.parsear(entrada)
+    const resultado = parser.parsear(entrada, { nomeArquivo, mesReferencia })
     lancamentos = resultado.lancamentos
     linhasIgnoradas = resultado.linhasIgnoradas
   }

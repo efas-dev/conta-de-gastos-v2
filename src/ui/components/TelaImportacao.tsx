@@ -16,6 +16,8 @@ import { lerDicionario, ehDicionario, lerIniciais, lerSaldoAnterior } from '../.
 import { detectarMesSugerido, classificarFontePorPrefixoParaExibicao } from '../../dominio/mes'
 import { detectar } from '../../parsers/index'
 import { parsersBinarios } from '../../parsers/binario'
+import { ErroSenhaZip, ErroZipSemCsv, extrairCsvDoZip, zipExigeSenha } from '../../parsers/zipSenha'
+import { ModalSenhaZip } from './ModalSenhaZip'
 import type { Lancamento, ResultadoParse } from '../../types'
 import { FonteRotulo } from './FonteRotulo'
 import { Cabecalho } from './Cabecalho'
@@ -104,6 +106,12 @@ export function TelaImportacao({
   /** Arrasto de arquivos sobre o dropzone em andamento (feedback visual — item 21). */
   const [arrastando, setArrastando] = useState<boolean>(false)
 
+  /** ZIPs criptografados à espera da senha digitada no modal. A senha em si não fica aqui. */
+  const [zipsAguardandoSenha, setZipsAguardandoSenha] = useState<File[] | null>(null)
+  /** Texto do alerta quando a senha do ZIP é recusada. */
+  const [erroSenhaZip, setErroSenhaZip] = useState<string | null>(null)
+  const [abrindoZip, setAbrindoZip] = useState(false)
+
   /** Profundidade de dragEnter acumulada — evita desligar ao atravessar filhos do label. */
   const profundidadeArrastoRef = useRef(0)
 
@@ -167,7 +175,87 @@ export function TelaImportacao({
     await processarArquivos(Array.from(e.dataTransfer.files ?? []))
   }
 
+  function avisarFalhaZip(nome: string, erro: unknown) {
+    const mensagem =
+      erro instanceof ErroZipSemCsv
+        ? `${nome}: o ZIP não contém um CSV.`
+        : `${nome}: não foi possível abrir o ZIP.`
+    addAviso(mensagem)
+    adicionarAvisosAcionaveis([criarAvisoInformativo(crypto.randomUUID(), 'zip-invalido', mensagem)])
+  }
+
+  function arquivoDoCsv(nome: string, texto: string, usados: Set<string>): File {
+    let nomeFinal = nome
+    if (usados.has(nomeFinal)) {
+      const ponto = nomeFinal.lastIndexOf('.')
+      const base = ponto > 0 ? nomeFinal.slice(0, ponto) : nomeFinal
+      const ext = ponto > 0 ? nomeFinal.slice(ponto) : ''
+      let n = 2
+      while (usados.has(`${base}-${n}${ext}`)) n++
+      nomeFinal = `${base}-${n}${ext}`
+    }
+    usados.add(nomeFinal)
+    return new File([texto], nomeFinal, { type: 'text/csv' })
+  }
+
+  async function abrirZips(zips: File[], senha?: string): Promise<{ extraidos: File[]; aguardando: File[]; senhaErrada: boolean }> {
+    const extraidos: File[] = []
+    const aguardando: File[] = []
+    let senhaErrada = false
+    const usados = new Set(csvArquivos.map((arquivo) => arquivo.name))
+    for (const zip of zips) {
+      try {
+        const bytes = new Uint8Array(await zip.arrayBuffer())
+        if (senha === undefined && (await zipExigeSenha(bytes))) {
+          aguardando.push(zip)
+          continue
+        }
+        const extraido = await extrairCsvDoZip(bytes, senha)
+        extraidos.push(arquivoDoCsv(extraido.nomeArquivo, extraido.texto, usados))
+      } catch (erro) {
+        if (erro instanceof ErroSenhaZip) {
+          senhaErrada = true
+          aguardando.push(zip)
+        } else {
+          avisarFalhaZip(zip.name, erro)
+        }
+      }
+    }
+    return { extraidos, aguardando, senhaErrada }
+  }
+
   async function processarArquivos(arquivos: File[]) {
+    const zips = arquivos.filter((arquivo) => arquivo.name.toLowerCase().endsWith('.zip'))
+    const demais = arquivos.filter((arquivo) => !arquivo.name.toLowerCase().endsWith('.zip'))
+    const { extraidos, aguardando } = await abrirZips(zips)
+    await incorporarArquivos([...demais, ...extraidos])
+    if (aguardando.length > 0) {
+      setErroSenhaZip(null)
+      setZipsAguardandoSenha(aguardando)
+    }
+  }
+
+  async function confirmarSenhaZip(senha: string) {
+    const pendentes = zipsAguardandoSenha ?? []
+    setAbrindoZip(true)
+    try {
+      const { extraidos, aguardando, senhaErrada } = await abrirZips(pendentes, senha)
+      if (extraidos.length > 0) await incorporarArquivos(extraidos)
+      if (aguardando.length > 0) {
+        setZipsAguardandoSenha(aguardando)
+        setErroSenhaZip(
+          senhaErrada ? 'Senha incorreta. Verifique a senha do ZIP e tente novamente.' : null,
+        )
+      } else {
+        setZipsAguardandoSenha(null)
+        setErroSenhaZip(null)
+      }
+    } finally {
+      setAbrindoZip(false)
+    }
+  }
+
+  async function incorporarArquivos(arquivos: File[]) {
     // Separa arquivos .xlsx dos demais
     const arquivosXlsx = arquivos.filter((f) => f.name.toLowerCase().endsWith('.xlsx'))
     const arquivosCsv = arquivos.filter((f) => !f.name.toLowerCase().endsWith('.xlsx'))
@@ -262,7 +350,10 @@ export function TelaImportacao({
       try {
         const conteudo = await lerTextoArquivo(arquivo)
         const parser = detectar(conteudo)
-        const { lancamentos: lans } = parser.parsear(conteudo)
+        const { lancamentos: lans } = parser.parsear(conteudo, {
+          nomeArquivo: arquivo.name,
+          mesReferencia: mesEscolhido,
+        })
         porArquivo[arquivo.name] = lans
       } catch {
         // best-effort: erro silenciado — não quebra o fluxo de upload
@@ -357,7 +448,7 @@ export function TelaImportacao({
           <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--verde)' }}>
             Solte os arquivos aqui
           </div>
-          <div className="rotulo">CSV, TXT ou dicionário .xlsx, em qualquer lugar da tela</div>
+          <div className="rotulo">CSV, TXT, ZIP ou dicionário .xlsx, em qualquer lugar da tela</div>
         </div>
       )}
 
@@ -402,7 +493,7 @@ export function TelaImportacao({
                 <input
                   ref={inputArquivoRef}
                   type="file"
-                  accept=".csv,.txt,.xlsx"
+                  accept=".csv,.txt,.xlsx,.zip"
                   multiple
                   onChange={handleUploadChange}
                   style={{ display: 'none' }}
@@ -414,7 +505,7 @@ export function TelaImportacao({
                   Arraste extratos e faturas aqui
                 </div>
                 <div className="rotulo">
-                  ou solte em qualquer lugar da tela · CSV, TXT ou .xlsx do mês anterior · vários de uma vez
+                  ou solte em qualquer lugar da tela · CSV, TXT, ZIP ou .xlsx do mês anterior · vários de uma vez
                 </div>
               </label>
 
@@ -540,6 +631,21 @@ export function TelaImportacao({
           </div>
         </div>
       </div>
+
+      {zipsAguardandoSenha && zipsAguardandoSenha.length > 0 && (
+        <ModalSenhaZip
+          nomes={zipsAguardandoSenha.map((arquivo) => arquivo.name)}
+          erro={erroSenhaZip}
+          ocupado={abrindoZip}
+          onConfirmar={(senha) => {
+            void confirmarSenhaZip(senha)
+          }}
+          onCancelar={() => {
+            setZipsAguardandoSenha(null)
+            setErroSenhaZip(null)
+          }}
+        />
+      )}
 
       {painel && (
         // Tela de importação não tem layout de flex-row com a grid para o painel

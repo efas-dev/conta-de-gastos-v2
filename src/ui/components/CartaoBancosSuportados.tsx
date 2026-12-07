@@ -16,6 +16,7 @@ const BANCOS_SUPORTADOS: FormatoBanco[] = [
   { banco: 'Itaú', formatos: 'extrato TXT' },
   { banco: 'Inter', formatos: 'extrato CSV' },
   { banco: 'Banco do Brasil', formatos: 'extrato CSV' },
+  { banco: 'C6 Bank', formatos: 'extrato CSV · fatura CSV · ZIP com senha' },
 ]
 
 /**
