@@ -7,6 +7,7 @@ import { detectar, ErroArquivoNaoReconhecido } from '../index'
 import { extratoNubank } from '../extrato_nubank'
 import { faturaNumbank } from '../fatura_nubank'
 import { extratoItau } from '../extrato_itau'
+import { extratoBradesco } from '../extrato_bradesco'
 
 const FIXTURES = join(__dirname, 'fixtures')
 
@@ -59,6 +60,14 @@ describe('detectar() — integração dos três parsers', () => {
       const conteudo = lerFixture('extrato_itau_crlf.txt')
       const parser = detectar(conteudo)
       expect(parser).toBe(extratoItau)
+    })
+  })
+
+  describe('extrato Bradesco reconhecido', () => {
+    it('retorna extratoBradesco para fixture extrato_bradesco.csv', () => {
+      const conteudo = lerFixture('extrato_bradesco.csv')
+      const parser = detectar(conteudo)
+      expect(parser).toBe(extratoBradesco)
     })
   })
 })

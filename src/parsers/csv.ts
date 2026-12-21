@@ -6,7 +6,8 @@
  * escapadas (`""`), que os extratos suportados não usam.
  *
  * Compartilhado pelos parsers CSV (vírgula no Nubank, BB e extrato C6; ponto e
- * vírgula na fatura C6). O separador default permanece a vírgula.
+ * vírgula no Inter, na fatura C6 e no extrato Bradesco). O separador default
+ * permanece a vírgula.
  */
 export function parsearLinhaCsv(linha: string, separador = ','): string[] {
   const campos: string[] = []

@@ -10,6 +10,7 @@ import { extratoInter } from './extrato_inter'
 import { extratoBb } from './extrato_bb'
 import { extratoC6 } from './extrato_c6'
 import { faturaC6 } from './fatura_c6'
+import { extratoBradesco } from './extrato_bradesco'
 
 /**
  * Contrato de um parser de extrato/fatura bancária.
@@ -33,6 +34,8 @@ export interface Parser {
  * extrato_inter vem ANTES de extrato_itau para que a detecção pelo header explícito
  * vença caso essa premissa mude. extrato_nubank vem primeiro por ser o parser original.
  * C6 vem antes do Itaú pelo mesmo motivo: o discriminador é o cabeçalho explícito.
+ * Bradesco também vem ANTES do Itaú: as linhas de movimento (`dd/mm/yyyy;…;saldo`)
+ * casam o regex estrutural do Itaú, que leria o saldo como valor.
  */
 const parsers: Parser[] = [
   extratoNubank,
@@ -41,6 +44,7 @@ const parsers: Parser[] = [
   faturaC6,
   extratoInter,
   extratoBb,
+  extratoBradesco,
   extratoItau,
 ]
 

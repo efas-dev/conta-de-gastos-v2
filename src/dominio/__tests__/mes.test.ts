@@ -196,6 +196,10 @@ describe('classificarFontePorPrefixo', () => {
     expect(classificarFontePorPrefixo('extrato_itau')).toBe('extrato')
   })
 
+  it('prefixo "extrato_bradesco" → "extrato"', () => {
+    expect(classificarFontePorPrefixo('extrato_bradesco')).toBe('extrato')
+  })
+
   it('TL-18: prefixo desconhecido lança Error explícito em vez de default silencioso', () => {
     expect(() => classificarFontePorPrefixo('xyz_desconhecido')).toThrow(
       /prefixo.*desconhecido|fatura_|extrato_/i,
