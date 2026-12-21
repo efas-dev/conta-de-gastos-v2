@@ -45,4 +45,11 @@ describe('CartaoBancosSuportados', () => {
     const linha = screen.getByText('C6 Bank').closest('.linha-banco')
     expect(linha).toHaveTextContent('extrato CSV · fatura CSV · ZIP com senha')
   })
+
+  it('renderiza a linha Bradesco com "extrato CSV"', () => {
+    render(<CartaoBancosSuportados />)
+
+    const linha = screen.getByText('Bradesco').closest('.linha-banco')
+    expect(linha).toHaveTextContent('extrato CSV')
+  })
 })

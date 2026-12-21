@@ -68,11 +68,14 @@ pelos redutores de estado, não pelo desenho.
 
 | Parser            | Fonte              | Formato |
 |-------------------|--------------------|---------|
-| `extrato_nubank`  | Extrato Nubank     | CSV     |
-| `fatura_nubank`   | Fatura Nubank (CC) | CSV     |
-| `extrato_itau`    | Extrato Itaú       | TXT     |
-| `extrato_c6`      | Extrato C6 Bank    | CSV ou ZIP com senha |
-| `fatura_c6`       | Fatura C6 (CC)     | CSV ou ZIP com senha |
+| `extrato_nubank`    | Extrato Nubank     | CSV     |
+| `fatura_nubank`     | Fatura Nubank (CC) | CSV     |
+| `extrato_itau`      | Extrato Itaú       | TXT     |
+| `extrato_inter`     | Extrato Inter      | CSV     |
+| `extrato_bb`        | Extrato BB         | CSV     |
+| `extrato_c6`        | Extrato C6 Bank    | CSV ou ZIP com senha |
+| `fatura_c6`         | Fatura C6 (CC)     | CSV ou ZIP com senha |
+| `extrato_bradesco`  | Extrato Bradesco   | CSV     |
 
 O C6 manda o extrato e a fatura por e-mail dentro de um ZIP criptografado. O app
 aceita o `.zip` ou o CSV já extraído. Quando o ZIP pede senha, ela é digitada na
