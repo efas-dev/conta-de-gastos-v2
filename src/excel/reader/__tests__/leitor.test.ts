@@ -354,6 +354,20 @@ describe('lerNaturezas — fixture Modelo.xlsx (happy path)', () => {
   it('TN-04: última sigla é "IT" (célula B32 do Modelo)', () => {
     expect(naturezas[29].sigla).toBe('IT')
   })
+
+  it('TN-04b: descrição curta de DL inclui esmolas (coluna F)', () => {
+    const dl = naturezas.find((n) => n.sigla === 'DL')
+    expect(dl?.descricao).toBe(
+      'Subvenções, esmolas e doações para iniciativas apostólicas, ajudas familiares etc.',
+    )
+  })
+
+  it('TN-04c: descrição curta de GO inclui mensalidade/seguro de cartão (coluna F)', () => {
+    const go = naturezas.find((n) => n.sigla === 'GO')
+    expect(go?.descricao).toBe(
+      'Gastos ordinários (assinaturas, mensalidade/seguro de cartão, transporte, refeições, etc.)',
+    )
+  })
 })
 
 // ---------------------------------------------------------------------------
