@@ -109,6 +109,24 @@ describe('T5/T11 — integração PainelNaturezas + App.tsx (botão "Naturezas")
     expect(
       ricas.some((n) => n.sigla === 'VR' && n.descricao === 'Materiais de escritório, Farmácia da Casa'),
     ).toBe(true)
+
+    // Descrições curtas de DL e GO atualizadas no Modelo (coluna F).
+    expect(
+      ricas.some(
+        (n) =>
+          n.sigla === 'DL' &&
+          n.descricao ===
+            'Subvenções, esmolas e doações para iniciativas apostólicas, ajudas familiares etc.',
+      ),
+    ).toBe(true)
+    expect(
+      ricas.some(
+        (n) =>
+          n.sigla === 'GO' &&
+          n.descricao ===
+            'Gastos ordinários (assinaturas, mensalidade/seguro de cartão, transporte, refeições, etc.)',
+      ),
+    ).toBe(true)
   })
 
   // [TL-T5-2][unit] Botão "Naturezas" aparece quando naturezasRicas filtrado é não-vazio
