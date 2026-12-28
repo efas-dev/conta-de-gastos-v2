@@ -11,6 +11,7 @@ import {
   calcularSaldoCalculado,
   detectarRendimentos,
   gerarLancamentoRendimento,
+  parsearNumeroPtBr,
   parsearSomaInline,
 } from '../rendimentos'
 
@@ -60,6 +61,46 @@ describe('calcularSaldoCalculado', () => {
   })
 })
 
+describe('parsearNumeroPtBr', () => {
+  it('aceita milhar e decimal pt-BR (1.234,56)', () => {
+    expect(parsearNumeroPtBr('1.234,56')).toBe(1234.56)
+  })
+
+  it('aceita milhar sem centavos (1.234) como mil duzentos e trinta e quatro', () => {
+    expect(parsearNumeroPtBr('1.234')).toBe(1234)
+    expect(parsearNumeroPtBr('1.234.567')).toBe(1234567)
+  })
+
+  it('mantém o formato sem milhar já usado pelo form (1234,56 e 1234)', () => {
+    expect(parsearNumeroPtBr('1234,56')).toBe(1234.56)
+    expect(parsearNumeroPtBr('1234')).toBe(1234)
+  })
+
+  it('aceita ponto decimal quando não há vírgula nem agrupamento de milhar (1234.56)', () => {
+    expect(parsearNumeroPtBr('1234.56')).toBe(1234.56)
+  })
+
+  it('tolera prefixo R$ e espaços na colagem', () => {
+    expect(parsearNumeroPtBr('R$ 1.234,56')).toBe(1234.56)
+  })
+
+  it('aceita negativo só com permitirNegativo (conta corrente)', () => {
+    expect(parsearNumeroPtBr('-1.234,56', { permitirNegativo: true })).toBe(-1234.56)
+    expect(parsearNumeroPtBr('-1.234,56')).toBeNull()
+  })
+
+  it('rejeita texto vazio, malformado ou agrupamento de milhar inválido', () => {
+    expect(parsearNumeroPtBr('')).toBeNull()
+    expect(parsearNumeroPtBr('abc')).toBeNull()
+    expect(parsearNumeroPtBr('1.23,45')).toBeNull()
+    expect(parsearNumeroPtBr('1.2.3')).toBeNull()
+  })
+
+  it('valor que estoura o double devolve null', () => {
+    expect(parsearNumeroPtBr('9'.repeat(320))).toBeNull()
+  })
+})
+
 describe('parsearSomaInline', () => {
   it('T6-PSI-01: soma dois termos inteiros separados por "+"', () => {
     expect(parsearSomaInline('100+50')).toEqual({ valor: 150, valido: true })
@@ -101,6 +142,15 @@ describe('parsearSomaInline', () => {
 
   it('T6-PSI-10: precisão em centavos evita drift de ponto flutuante', () => {
     expect(parsearSomaInline('0,1+0,2')).toEqual({ valor: 0.3, valido: true })
+  })
+
+  it('T6-PSI-11: aceita separador de milhar pt-BR em cada termo', () => {
+    expect(parsearSomaInline('1.234,56+500')).toEqual({ valor: 1734.56, valido: true })
+    expect(parsearSomaInline('1.000+500,50+20')).toEqual({ valor: 1520.5, valido: true })
+  })
+
+  it('T6-PSI-12: termo com milhar mal agrupado retorna valido:false', () => {
+    expect(parsearSomaInline('1.23,45')).toEqual({ valor: null, valido: false })
   })
 
   // A regex `^\d+(,\d+)?$` aceita QUALQUER quantidade de dígitos, mas um double não: acima de

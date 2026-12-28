@@ -203,20 +203,20 @@ describe('FormRendimentos — validação de conta corrente (T10-FR-11)', () => 
 })
 
 describe('FormRendimentos — classes oficiais e placeholders (B1)', () => {
-  it('campo "Conta corrente" usa a classe .input e o placeholder "Ex.: 1234,56"', () => {
+  it('campo "Conta corrente" usa a classe .input e o placeholder "Ex.: 1.234,56"', () => {
     render(<FormRendimentos mesRef="2026-07" />)
 
     const campo = screen.getByLabelText('Conta corrente')
     expect(campo).toHaveClass('input')
-    expect(campo).toHaveAttribute('placeholder', 'Ex.: 1234,56')
+    expect(campo).toHaveAttribute('placeholder', 'Ex.: 1.234,56')
   })
 
-  it('campo "Aplicações" usa a classe .input e mantém o placeholder "Ex.: 100+50+20"', () => {
+  it('campo "Aplicações" usa a classe .input e o placeholder com milhar pt-BR', () => {
     render(<FormRendimentos mesRef="2026-07" />)
 
     const campo = screen.getByLabelText('Aplicações')
     expect(campo).toHaveClass('input')
-    expect(campo).toHaveAttribute('placeholder', 'Ex.: 100+50+20')
+    expect(campo).toHaveAttribute('placeholder', 'Ex.: 1.000+500,50+20')
   })
 
   it('os dois campos usam os wrappers .campo e os rótulos usam a classe .rotulo', () => {
@@ -268,6 +268,80 @@ describe('FormRendimentos — aviso ausente (T10-FR-12)', () => {
 
     expect(() => fireEvent.click(screen.getByRole('button', { name: 'Lançar rendimento' }))).not.toThrow()
     expect(useAppStore.getState().lancamentos).toHaveLength(0)
+  })
+})
+
+describe('FormRendimentos — máscara e milhar pt-BR', () => {
+  it('conta corrente formata milhar enquanto o usuário digita', () => {
+    render(<FormRendimentos mesRef="2026-07" />)
+
+    const campo = screen.getByLabelText('Conta corrente')
+    fireEvent.change(campo, { target: { value: '1234' } })
+    expect(campo).toHaveValue('1.234')
+
+    fireEvent.change(campo, { target: { value: '1234,56' } })
+    expect(campo).toHaveValue('1.234,56')
+  })
+
+  it('conta corrente aceita colagem de 1.234,56 e lança o rendimento com o valor parseado', () => {
+    useAppStore.setState({ lancamentos: [], saldoAnterior: 1000 })
+    render(<FormRendimentos mesRef="2026-07" />)
+
+    const campo = screen.getByLabelText('Conta corrente')
+    fireEvent.paste(campo, { clipboardData: { getData: () => '1.234,56' } })
+    expect(campo).toHaveValue('1.234,56')
+
+    fireEvent.change(screen.getByLabelText('Aplicações'), { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar rendimento' }))
+
+    const rr = useAppStore.getState().lancamentos.find((l) => l.natureza === 'RR')
+    expect(rr?.valor).toBe(234.56)
+  })
+
+  it('aplicações aceita milhar pt-BR na soma inline e marca a soma como válida', () => {
+    render(<FormRendimentos mesRef="2026-07" />)
+
+    const campo = screen.getByLabelText('Aplicações')
+    fireEvent.change(campo, { target: { value: '1.000,50+500' } })
+
+    expect(campo).toHaveValue('1.000,50+500')
+    expect(campo).toHaveAttribute('data-soma-valida', 'true')
+  })
+
+  it('colar 1.234,56 nas aplicações não pede para remover o ponto', () => {
+    useAppStore.setState({ lancamentos: [], saldoAnterior: 1000 })
+    render(<FormRendimentos mesRef="2026-07" />)
+
+    fireEvent.change(screen.getByLabelText('Conta corrente'), { target: { value: '100' } })
+    const aplicacoes = screen.getByLabelText('Aplicações')
+    fireEvent.paste(aplicacoes, { clipboardData: { getData: () => '1.234,56' } })
+    expect(aplicacoes).toHaveValue('1.234,56')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lançar rendimento' }))
+
+    const rr = useAppStore.getState().lancamentos.find((l) => l.natureza === 'RR')
+    // informado = 100 + 1234,56 = 1334,56; calculado = 1000; RR = 334,56
+    expect(rr?.valor).toBe(334.56)
+  })
+
+  it('conta corrente aceita saldo negativo com máscara', () => {
+    render(<FormRendimentos mesRef="2026-07" />)
+
+    const campo = screen.getByLabelText('Conta corrente')
+    fireEvent.change(campo, { target: { value: '-1234,56' } })
+    expect(campo).toHaveValue('-1.234,56')
+  })
+
+  it('backspace no ponto de milhar apaga o dígito à esquerda em vez de travar', () => {
+    render(<FormRendimentos mesRef="2026-07" />)
+
+    const campo = screen.getByLabelText('Conta corrente') as HTMLInputElement
+    fireEvent.change(campo, { target: { value: '1234' } })
+    expect(campo).toHaveValue('1.234')
+
+    campo.setSelectionRange(2, 2)
+    fireEvent.change(campo, { target: { value: '1234', selectionStart: 1 } })
+    expect(campo).toHaveValue('234')
   })
 })
 

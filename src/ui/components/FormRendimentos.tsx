@@ -2,14 +2,22 @@
 // ADR: see Docs/specs/patches-ui-ux.adr.md
 // ADR: see Docs/specs/refino-ui-revisao-v2.adr.md
 
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
 import { useAppStore } from '../store/appStore'
 import {
   calcularSaldoCalculado,
+  parsearNumeroPtBr,
   parsearSomaInline,
   avaliarSanityCheck,
   gerarLancamentoRendimento,
 } from '../../dominio/rendimentos'
+import {
+  ajustarEdicaoSeparador,
+  contarSignificativosAntes,
+  cursorAposSignificativos,
+  mascararNumeroPtBr,
+  mascararSomaInlinePtBr,
+} from '../mascaraNumeroPtBr'
 
 /**
  * Id fixo do aviso rendimentos — `detectarRendimentos` (T9, `src/dominio/rendimentos.ts`) sempre
@@ -21,6 +29,36 @@ const ID_AVISO_RENDIMENTOS = 'rendimentos'
 export interface FormRendimentosProps {
   /** Mês de referência (`YYYY-MM`) usado por `gerarLancamentoRendimento` para a data automática. */
   mesRef: string
+}
+
+function aplicarMascaraNoCampo(
+  evento: ChangeEvent<HTMLInputElement>,
+  valorAnterior: string,
+  mascarar: (texto: string) => string,
+): { valor: string; cursor: number } {
+  const bruto = evento.target.value
+  let cursorBruto = evento.target.selectionStart ?? bruto.length
+  const ajustado = ajustarEdicaoSeparador(valorAnterior, bruto)
+  if (ajustado !== bruto) {
+    cursorBruto = Math.max(0, cursorBruto - (bruto.length - ajustado.length))
+  }
+  const valor = mascarar(ajustado)
+  const significativos = contarSignificativosAntes(ajustado, cursorBruto)
+  return { valor, cursor: cursorAposSignificativos(valor, significativos) }
+}
+
+function aplicarColagemNoCampo(
+  evento: ClipboardEvent<HTMLInputElement>,
+  valorAtual: string,
+  mascarar: (texto: string) => string,
+): { valor: string; cursor: number } {
+  evento.preventDefault()
+  const colado = evento.clipboardData.getData('text')
+  const inicio = evento.currentTarget.selectionStart ?? valorAtual.length
+  const fim = evento.currentTarget.selectionEnd ?? valorAtual.length
+  const mesclado = valorAtual.slice(0, inicio) + colado + valorAtual.slice(fim)
+  const valor = mascarar(mesclado)
+  return { valor, cursor: valor.length }
 }
 
 /**
@@ -50,15 +88,28 @@ export function FormRendimentos({ mesRef }: FormRendimentosProps) {
   const aplicar = useAppStore((s) => s.aplicar)
   const saldoAnterior = useAppStore((s) => s.saldoAnterior)
   const lancamentos = useAppStore((s) => s.lancamentos)
+  const contaRef = useRef<HTMLInputElement>(null)
+  const aplicacoesRef = useRef<HTMLInputElement>(null)
+  const cursorPendente = useRef<{ campo: 'conta' | 'aplicacoes'; pos: number } | null>(null)
+
+  useLayoutEffect(() => {
+    const pendente = cursorPendente.current
+    if (!pendente) return
+    const alvo = pendente.campo === 'conta' ? contaRef.current : aplicacoesRef.current
+    if (alvo) {
+      alvo.setSelectionRange(pendente.pos, pendente.pos)
+    }
+    cursorPendente.current = null
+  })
 
   const somaAplicacoes = parsearSomaInline(aplicacoes)
   const somaValidaAttr = aplicacoes.trim() === '' ? 'neutro' : String(somaAplicacoes.valido)
 
   let avisoSanityCheck: string | null = null
-  const contaCorrenteNumerica = Number(contaCorrente.replace(',', '.'))
+  const contaCorrenteNumerica = parsearNumeroPtBr(contaCorrente, { permitirNegativo: true })
   if (
     contaCorrente.trim() !== '' &&
-    Number.isFinite(contaCorrenteNumerica) &&
+    contaCorrenteNumerica !== null &&
     somaAplicacoes.valido &&
     saldoAnterior !== null
   ) {
@@ -78,12 +129,11 @@ export function FormRendimentos({ mesRef }: FormRendimentosProps) {
         return
       }
 
-      const contaCorrenteNumerica = Number(contaCorrente.replace(',', '.'))
-      // `Number.isFinite` e não `Number.isNaN`: um saldo grande demais para o double vira
-      // `Infinity`, que não é NaN — passava a guarda, virava um lançamento RR de valor infinito e
-      // chegava ao writer como `<v>Infinity</v>`, XML inválido em OOXML que faz o Excel recusar o
-      // .xlsx como corrompido. Mesma fronteira de `escreverCampoNoDraft` (`appStore.ts`).
-      if (contaCorrente.trim() === '' || !Number.isFinite(contaCorrenteNumerica)) {
+      const contaCorrenteNumerica = parsearNumeroPtBr(contaCorrente, { permitirNegativo: true })
+      // `parsearNumeroPtBr` já recusa não-finitos (`Infinity` de um texto grande demais para o
+      // double). Sem essa guarda o valor atravessava o form, virava lançamento RR infinito e
+      // chegava ao writer como `<v>Infinity</v>`, XML inválido em OOXML.
+      if (contaCorrente.trim() === '' || contaCorrenteNumerica === null) {
         setErro('Informe um valor numérico para a conta corrente.')
         return
       }
@@ -133,29 +183,57 @@ export function FormRendimentos({ mesRef }: FormRendimentosProps) {
         <label className="campo">
           <span className="rotulo">Conta corrente</span>
           <input
+            ref={contaRef}
             className="input mini"
             aria-label="Conta corrente"
-            placeholder="Ex.: 1234,56"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="Ex.: 1.234,56"
             value={contaCorrente}
-            onChange={(e) => setContaCorrente(e.target.value)}
+            onChange={(e) => {
+              const { valor, cursor } = aplicarMascaraNoCampo(e, contaCorrente, (texto) =>
+                mascararNumeroPtBr(texto, { permitirNegativo: true }),
+              )
+              cursorPendente.current = { campo: 'conta', pos: cursor }
+              setContaCorrente(valor)
+            }}
+            onPaste={(e) => {
+              const { valor, cursor } = aplicarColagemNoCampo(e, contaCorrente, (texto) =>
+                mascararNumeroPtBr(texto, { permitirNegativo: true }),
+              )
+              cursorPendente.current = { campo: 'conta', pos: cursor }
+              setContaCorrente(valor)
+            }}
           />
         </label>
 
         <label className="campo">
           <span className="rotulo">Aplicações</span>
           <input
+            ref={aplicacoesRef}
             className="input mini"
             aria-label="Aplicações"
-            placeholder='Ex.: 100+50+20'
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="Ex.: 1.000+500,50+20"
             value={aplicacoes}
             data-soma-valida={somaValidaAttr}
-            onChange={(e) => setAplicacoes(e.target.value)}
+            onChange={(e) => {
+              const { valor, cursor } = aplicarMascaraNoCampo(e, aplicacoes, mascararSomaInlinePtBr)
+              cursorPendente.current = { campo: 'aplicacoes', pos: cursor }
+              setAplicacoes(valor)
+            }}
+            onPaste={(e) => {
+              const { valor, cursor } = aplicarColagemNoCampo(e, aplicacoes, mascararSomaInlinePtBr)
+              cursorPendente.current = { campo: 'aplicacoes', pos: cursor }
+              setAplicacoes(valor)
+            }}
           />
         </label>
 
         <p style={{ fontSize: 12, color: 'var(--texto-3)', margin: 0 }}>
           Inclua caixinhas, porquinhos, cofrinhos e demais aplicações. Some os valores separados por
-          &quot;+&quot; (ex.: &quot;100+50+20&quot;).
+          &quot;+&quot; (ex.: &quot;1.000+500,50+20&quot;).
         </p>
       </div>
 
