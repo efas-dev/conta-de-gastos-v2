@@ -26,8 +26,63 @@ export function calcularSaldoCalculado(saldoAnterior: number, lancamentos: Lanca
   return (paraCentavos(saldoAnterior) + somaCentavos) / 100
 }
 
-/** Cada termo aceita apenas dígitos com vírgula decimal opcional (convenção BR), sem ponto/sinal. */
-const REGEX_TERMO_SOMA_INLINE = /^\d+(,\d+)?$/
+/**
+ * Interpreta um número digitado no form de rendimentos (conta corrente ou um termo da soma de
+ * aplicações). Aceita a convenção pt-BR: ponto como milhar e vírgula como decimal (`1.234,56`).
+ *
+ * Também aceita o formato sem milhar já usado pelo form (`1234,56`, `1234`) e, quando não há
+ * vírgula e o ponto não forma grupos de milhar, o ponto decimal (`1234.56`) — o campo de conta
+ * corrente já aceitava esse caso. Prefixo `R$`, espaços e o sinal de menos (este só com
+ * `permitirNegativo`) são tolerados para colagem vinda de extrato/planilha.
+ *
+ * Função pura, sem I/O, que NUNCA lança. Entrada vazia, malformada ou não-finita devolve `null`.
+ */
+export function parsearNumeroPtBr(
+  texto: string,
+  { permitirNegativo = false }: { permitirNegativo?: boolean } = {},
+): number | null {
+  let limpo = texto.trim().replace(/^R\$\s*/i, '').replace(/\s/g, '')
+  if (limpo === '') return null
+
+  let negativo = false
+  if (limpo.startsWith('-') || limpo.startsWith('−')) {
+    if (!permitirNegativo) return null
+    negativo = true
+    limpo = limpo.slice(1)
+  } else if (limpo.startsWith('+')) {
+    limpo = limpo.slice(1)
+  }
+
+  if (limpo === '' || !/\d/.test(limpo)) return null
+
+  let normalizado: string | null = null
+
+  if (limpo.includes(',')) {
+    // Vírgula = decimal; qualquer ponto restante só é válido como milhar em grupos de 3.
+    if (limpo.includes('.') && !/^\d{1,3}(\.\d{3})+(,\d*)?$/.test(limpo)) return null
+    const semMilhar = limpo.replace(/\./g, '')
+    if (!/^\d+(,\d*)?$/.test(semMilhar)) return null
+    normalizado = semMilhar.replace(',', '.')
+    if (normalizado.endsWith('.')) normalizado = normalizado.slice(0, -1)
+  } else if (limpo.includes('.')) {
+    if (/^\d{1,3}(\.\d{3})+$/.test(limpo)) {
+      normalizado = limpo.replace(/\./g, '')
+    } else if (/^\d+\.\d{1,2}$/.test(limpo)) {
+      // Ponto decimal (ex.: colagem `1234.56`) — só quando não há agrupamento de milhar.
+      normalizado = limpo
+    } else {
+      return null
+    }
+  } else if (/^\d+$/.test(limpo)) {
+    normalizado = limpo
+  }
+
+  if (normalizado === null || normalizado === '') return null
+
+  const num = Number(normalizado)
+  if (!Number.isFinite(num)) return null
+  return negativo ? -num : num
+}
 
 /**
  * Interpreta o texto do campo "aplicações" do form de rendimentos (ver ADR `rendimentos`, Decisão 4):
@@ -38,28 +93,31 @@ const REGEX_TERMO_SOMA_INLINE = /^\d+(,\d+)?$/
  * string vazia/só espaços) retornam `valido: false`. O flag `valido` é o sinal que a UI (Task 10) usa
  * para o feedback visual por cor (estilo Excel) que a Decisão 4 pede.
  *
- * Um único valor sem `+` é uma soma válida de 1 termo. Vírgula é aceita como separador decimal por
- * termo; ponto e separador de milhar não são aceitos. Soma em centavos inteiros antes de converter de
+ * Um único valor sem `+` é uma soma válida de 1 termo. Cada termo aceita a convenção pt-BR
+ * (`1.234,56`): vírgula decimal e ponto de milhar. Soma em centavos inteiros antes de converter de
  * volta para reais, mesmo cuidado de `calcularSaldoCalculado`/`vr.ts`/`deteccoes.ts`.
  */
 export function parsearSomaInline(texto: string): { valor: number | null; valido: boolean } {
   const termos = texto.split('+').map((termo) => termo.trim())
 
-  if (termos.some((termo) => termo === '' || !REGEX_TERMO_SOMA_INLINE.test(termo))) {
+  if (termos.some((termo) => termo === '')) {
     return { valor: null, valido: false }
   }
 
-  const somaCentavos = termos.reduce(
-    (acc, termo) => acc + Math.round(Number(termo.replace(',', '.')) * 100),
-    0,
-  )
+  let somaCentavos = 0
+  for (const termo of termos) {
+    const valor = parsearNumeroPtBr(termo)
+    if (valor === null) {
+      return { valor: null, valido: false }
+    }
+    somaCentavos += Math.round(valor * 100)
+  }
 
-  // A regex não impõe teto de grandeza (`^\d+…` aceita 320 dígitos), mas o double impõe: acima de
-  // ~1,8e308 o `Number(...)` — ou a soma dos termos — estoura para `Infinity`. Sem esta guarda,
-  // um valor infinito saía daqui como `valido: true` e chegava ao writer, que o emitia cru em
-  // `<v>Infinity</v>`: XML que não é conteúdo numérico válido em OOXML e faz o Excel recusar o
-  // .xlsx gerado como corrompido. Mesma fronteira por `Number.isFinite` de `escreverCampoNoDraft`
-  // (`src/ui/store/appStore.ts`).
+  // `parsearNumeroPtBr` já recusa termo não-finito, mas a SOMA de termos finitos ainda pode
+  // estourar o double (~1,8e308) para `Infinity`. Sem esta guarda, um valor infinito saía daqui
+  // como `valido: true` e chegava ao writer, que o emitia cru em `<v>Infinity</v>`: XML que não
+  // é conteúdo numérico válido em OOXML e faz o Excel recusar o .xlsx gerado como corrompido.
+  // Mesma fronteira por `Number.isFinite` de `escreverCampoNoDraft` (`src/ui/store/appStore.ts`).
   if (!Number.isFinite(somaCentavos)) {
     return { valor: null, valido: false }
   }
