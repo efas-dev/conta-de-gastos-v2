@@ -5,6 +5,25 @@ import type { Aviso, Lancamento } from '../types'
 import { registrarLinhasDoAviso } from './referenciasRemocao'
 
 /**
+ * Remove acentos e unifica a caixa para casar variações como `Rende Fácil`,
+ * `Rende Facil` e `RENDE FACIL` na mesma regra.
+ */
+function normalizarTranscricao(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+}
+
+/**
+ * Auto-sweep diário do Banco do Brasil: a transcrição do extrato chega como
+ * `"BB Rende Fácil - Rende Facil"` (acento e caixa variam conforme o arquivo).
+ */
+export function ehRendeFacilBb(transcricao: string): boolean {
+  return normalizarTranscricao(transcricao).includes('RENDE FACIL')
+}
+
+/**
  * Detecta se um lançamento corresponde a uma operação de investimento de renda fixa.
  *
  * Regra de detecção (Decisão 5 do ADR):
@@ -12,6 +31,9 @@ import { registrarLinhasDoAviso } from './referenciasRemocao'
  *   o tipo diretamente, independentemente do sinal do valor.
  * - Palavras genéricas `RDB` ou `CDB` na `transcricao` são desambiguadas pelo sinal do valor:
  *   negativo → `'aplicacao'`; positivo → `'resgate'`.
+ * - Auto-sweep `BB Rende Fácil` (e variações de acento/caixa) também é desambiguado pelo sinal:
+ *   negativo → `'aplicacao'` (aplicação automática do excedente); positivo → `'resgate'`
+ *   (resgate automático para cobrir o gasto do dia).
  * - Quando há conflito entre palavra explícita e sinal do valor, a palavra vence.
  * - Lançamentos sem palavras-chave retornam `null`.
  *
@@ -27,6 +49,12 @@ export function detectarInvestimento(lancamento: Lancamento): 'aplicacao' | 'res
 
   // Palavras genéricas: desambiguadas pelo sinal do valor
   if (texto.includes('RDB') || texto.includes('CDB')) {
+    return lancamento.valor < 0 ? 'aplicacao' : 'resgate'
+  }
+
+  // BB Rende Fácil: o banco zera a conta corrente no fim do dia. Saída = aplicação
+  // automática do excedente; entrada = resgate automático para cobrir o que faltou.
+  if (ehRendeFacilBb(lancamento.transcricao)) {
     return lancamento.valor < 0 ? 'aplicacao' : 'resgate'
   }
 
@@ -56,6 +84,18 @@ const ROTULO_INVESTIMENTO: Record<'aplicacao' | 'resgate', string> = {
 function pluralizar(quantidade: number, singular: string, plural: string): string {
   return `${quantidade} ${quantidade === 1 ? singular : plural}`
 }
+
+/**
+ * Texto obrigatório quando o aviso cobre BB Rende Fácil: o usuário precisa
+ * entender, no caso específico do Banco do Brasil, por que essas linhas
+ * automáticas devem ser desconsideradas.
+ */
+const EXPLICACAO_RENDE_FACIL_BB =
+  'No caso específico do Banco do Brasil, lançamentos de BB Rende Fácil são aplicação e ' +
+  'resgate automáticos: o banco resgata o que falta para cobrir o gasto do dia e aplica o ' +
+  'excedente, para o saldo da conta corrente fechar em R$ 0,00. Essas linhas precisam ser ' +
+  'desconsideradas, senão o usuário se confunde e as trata como receita, rendimento ou gasto ' +
+  'de verdade.'
 
 /**
  * Detecta, entre `lancamentos`, as linhas de aplicação/resgate de investimento (via
@@ -99,16 +139,24 @@ export function detectarInvestimentoAvisos(lancamentos: Lancamento[]): Aviso[] {
   const somar = (grupo: typeof movimentacoes): number =>
     grupo.reduce((acc, { lancamento }) => acc + Math.abs(paraCentavos(lancamento.valor)), 0)
 
+  const temRendeFacilBb = movimentacoes.some(({ lancamento }) =>
+    ehRendeFacilBb(lancamento.transcricao),
+  )
+
   // Caso de uma movimentação só: identificar a linha pela transcrição é mais útil que
   // anunciar "1 movimentação". A partir de duas, a transcrição de uma delas não
   // representaria o conjunto — a contagem por tipo comunica melhor o que será removido.
-  const mensagem =
+  const mensagemBase =
     movimentacoes.length === 1
       ? `${ROTULO_INVESTIMENTO[movimentacoes[0].tipo]}: "${movimentacoes[0].lancamento.transcricao}" ` +
         `(R$ ${formatarReais(somar(movimentacoes))}).`
       : `${movimentacoes.length} movimentações de investimento: ` +
         `${pluralizar(aplicacoes.length, 'aplicação', 'aplicações')} e ` +
         `${pluralizar(resgates.length, 'resgate', 'resgates')}.`
+
+  const mensagem = temRendeFacilBb
+    ? `${mensagemBase} ${EXPLICACAO_RENDE_FACIL_BB}`
+    : mensagemBase
 
   const partesResumo: string[] = []
   if (aplicacoes.length > 0) {
@@ -122,6 +170,11 @@ export function detectarInvestimentoAvisos(lancamentos: Lancamento[]): Aviso[] {
     )
   }
 
+  const resumoBase =
+    `${partesResumo.join(' · ')}. Aplicar e resgatar não é gasto nem receita: o dinheiro ` +
+    `só muda de lugar entre as suas contas. Aprovar remove ` +
+    `${movimentacoes.length === 1 ? 'a linha' : `as ${movimentacoes.length} linhas`} da planilha.`
+
   const aviso: Aviso = {
     // Id fixo: o detector emite no máximo um aviso por rodada, e o registry re-roda
     // tudo do zero a cada "produzir" (D8 do ADR `fundacao-operacoes`).
@@ -131,10 +184,7 @@ export function detectarInvestimentoAvisos(lancamentos: Lancamento[]): Aviso[] {
     mensagem,
     alvo: ids.map(String),
     permanece: [],
-    resumo:
-      `${partesResumo.join(' · ')}. Aplicar e resgatar não é gasto nem receita: o dinheiro ` +
-      `só muda de lugar entre as suas contas. Aprovar remove ` +
-      `${movimentacoes.length === 1 ? 'a linha' : `as ${movimentacoes.length} linhas`} da planilha.`,
+    resumo: temRendeFacilBb ? `${resumoBase} ${EXPLICACAO_RENDE_FACIL_BB}` : resumoBase,
     estado: 'pendente',
     mutacaoProposta: { verbo: 'remover', alvo: ids },
   }

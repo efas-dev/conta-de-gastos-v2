@@ -189,4 +189,16 @@ describe('E2E — Task 7: motor de pares não apaga despesa real (F9, Decisão 1
     )
     expect(avisoInvestimento).toBeDefined()
   })
+
+  it('TL7-8: "investimento" reivindica "BB Rende Fácil" e o aviso explica o auto-sweep do Banco do Brasil', () => {
+    const avisoInvestimento = avisos.find(
+      (aviso) =>
+        aviso.origem === 'investimento' &&
+        aviso.mutacaoProposta !== undefined &&
+        aviso.mutacaoProposta.alvo.includes(BB_RENDE_FACIL.id),
+    )
+    expect(avisoInvestimento).toBeDefined()
+    expect(avisoInvestimento?.mensagem).toContain('Banco do Brasil')
+    expect(avisoInvestimento?.resumo).toContain('desconsideradas')
+  })
 })

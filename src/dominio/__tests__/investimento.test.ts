@@ -2,7 +2,7 @@
 // ADR: see Docs/specs/fundacao-operacoes.adr.md
 
 import { describe, it, expect } from 'vitest'
-import { detectarInvestimento, detectarInvestimentoAvisos } from '../investimento'
+import { detectarInvestimento, detectarInvestimentoAvisos, ehRendeFacilBb } from '../investimento'
 import { criarAvisosSlice, type StoreComAvisos } from '../../ui/store/avisosSlice'
 import type { Lancamento } from '../../types'
 
@@ -12,6 +12,7 @@ import rdbSinalNegativo from './fixtures/investimento/rdb-sinal-negativo.json'
 import cdbSinalPositivo from './fixtures/investimento/cdb-sinal-positivo.json'
 import conflitoPalavraSinal from './fixtures/investimento/conflito-palavra-sinal.json'
 import lancamentoComum from './fixtures/investimento/lancamento-comum.json'
+import rendeFacilBbResgate from './fixtures/investimento/rende-facil-bb-resgate.json'
 
 describe('detectarInvestimento', () => {
   /**
@@ -96,6 +97,35 @@ describe('detectarInvestimento', () => {
   it('retorna null quando transcricao contém MERCADO (palavra não é investimento) (TL-13)', () => {
     const lancamento: Lancamento = { ...(lancamentoComum as Lancamento), transcricao: 'COMPRA MERCADO LIVRE' }
     expect(detectarInvestimento(lancamento)).toBeNull()
+  })
+
+  /**
+   * BB Rende Fácil — auto-sweep diário do Banco do Brasil, desambiguado pelo sinal.
+   */
+  it('retorna resgate quando a transcrição é BB Rende Fácil e o valor é positivo', () => {
+    const lancamento: Lancamento = rendeFacilBbResgate as Lancamento
+    expect(detectarInvestimento(lancamento)).toBe('resgate')
+  })
+
+  it('retorna aplicacao quando a transcrição é BB Rende Fácil e o valor é negativo', () => {
+    const lancamento: Lancamento = { ...(rendeFacilBbResgate as Lancamento), valor: -376.29 }
+    expect(detectarInvestimento(lancamento)).toBe('aplicacao')
+  })
+
+  it.each([
+    'BB Rende Fácil - Rende Facil',
+    'BB Rende Facil - Rende Facil',
+    'BB RENDE FÁCIL',
+    'RENDE FACIL',
+    'rende fácil',
+  ])('reconhece variação de acento/caixa %s como Rende Fácil', (transcricao) => {
+    expect(ehRendeFacilBb(transcricao)).toBe(true)
+    expect(
+      detectarInvestimento({ ...(rendeFacilBbResgate as Lancamento), transcricao, valor: 120 }),
+    ).toBe('resgate')
+    expect(
+      detectarInvestimento({ ...(rendeFacilBbResgate as Lancamento), transcricao, valor: -80 }),
+    ).toBe('aplicacao')
   })
 })
 
@@ -346,5 +376,75 @@ describe('detectarInvestimentoAvisos', () => {
 
     acoes.desfazer(aviso.id)
     expect(get().lancamentos).toEqual([comum, aplicacao, outroComum, resgate])
+  })
+
+  it('aviso de BB Rende Fácil explica no caso específico do Banco do Brasil por que desconsiderar as linhas', () => {
+    const resgate = lancamentoComId({
+      id: 21,
+      fonte: 'extrato_bb',
+      transcricao: 'BB Rende Fácil - Rende Facil',
+      valor: 500,
+    })
+    const aplicacao = lancamentoComId({
+      id: 22,
+      fonte: 'extrato_bb',
+      transcricao: 'BB RENDE FACIL',
+      valor: -120.5,
+    })
+    const [aviso] = detectarInvestimentoAvisos([resgate, aplicacao])
+
+    expect(aviso.mutacaoProposta).toEqual({ verbo: 'remover', alvo: [21, 22] })
+    for (const texto of [aviso.mensagem, aviso.resumo]) {
+      expect(texto).toContain('Banco do Brasil')
+      expect(texto).toContain('BB Rende Fácil')
+      expect(texto).toContain('desconsideradas')
+      expect(texto).toMatch(/receita, rendimento ou gasto/)
+    }
+  })
+
+  it('aviso só de RDB/CDB não acrescenta a explicação específica do Banco do Brasil', () => {
+    const [aviso] = detectarInvestimentoAvisos([
+      lancamentoComId({ id: 2, transcricao: 'APLICACAO CDB', valor: -200 }),
+    ])
+
+    expect(aviso.mensagem).not.toContain('Banco do Brasil')
+    expect(aviso.resumo).not.toContain('Banco do Brasil')
+  })
+
+  it('aviso agregado de BB Rende Fácil aplica e desfaz a remoção das linhas', () => {
+    const comum = lancamentoComId({ id: 1, transcricao: 'Pix enviado mercado' })
+    const resgate = lancamentoComId({
+      id: 2,
+      fonte: 'extrato_bb',
+      transcricao: 'BB Rende Fácil - Rende Facil',
+      valor: 500,
+    })
+    const aplicacao = lancamentoComId({
+      id: 3,
+      fonte: 'extrato_bb',
+      transcricao: 'BB Rende Facil',
+      valor: -80,
+    })
+    const lancamentos = [comum, resgate, aplicacao]
+    const [aviso] = detectarInvestimentoAvisos(lancamentos)
+
+    let estado: StoreComAvisos = {
+      lancamentos,
+      avisosAcionaveis: { avisos: [aviso], removidos: {}, avisoEmInspecao: null },
+    }
+    const get = () => estado
+    const set = (
+      partial: Partial<StoreComAvisos> | ((s: StoreComAvisos) => Partial<StoreComAvisos>),
+    ) => {
+      const parcial = typeof partial === 'function' ? partial(estado) : partial
+      estado = { ...estado, ...parcial }
+    }
+    const acoes = criarAvisosSlice(set, get)
+
+    acoes.aplicar(aviso.id)
+    expect(get().lancamentos).toEqual([comum])
+
+    acoes.desfazer(aviso.id)
+    expect(get().lancamentos).toEqual([comum, resgate, aplicacao])
   })
 })
